@@ -13,6 +13,7 @@ description: |-
 Manages a customer gateway.
 A customer gateway is the point of connection to the remote infrastructure.
 It stores data about the remote device, and VPN connections are established between it and the VPC.
+For more information, see the [`aws_vpn_connection`](vpn_connection.md) resource.
 
 ~> **Note** A customer gateway cannot be deleted while it has a VPN connection.
 
