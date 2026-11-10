@@ -1,7 +1,6 @@
 package secretsmanager
 
 import (
-	"encoding/base64"
 	"fmt"
 	"log"
 	"strings"
@@ -84,12 +83,7 @@ func resourceSecretVersionCreate(d *schema.ResourceData, meta interface{}) error
 			return fmt.Errorf("expected base64 in secret_binary")
 		}
 
-		var err error
-		input.SecretBinary, err = base64.StdEncoding.DecodeString(v.(string))
-
-		if err != nil {
-			return fmt.Errorf("error decoding secret binary value: %s", err)
-		}
+		input.SecretBinary = vs
 	}
 
 	if v, ok := d.GetOk("version_stages"); ok {
@@ -131,7 +125,7 @@ func resourceSecretVersionRead(d *schema.ResourceData, meta interface{}) error {
 			return resource.RetryableError(err)
 		}
 
-		if d.IsNewResource() && tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "You can’t perform this operation on the secret because it was deleted") {
+		if d.IsNewResource() && tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "is pending deletion") {
 			return resource.RetryableError(err)
 		}
 
@@ -152,7 +146,7 @@ func resourceSecretVersionRead(d *schema.ResourceData, meta interface{}) error {
 		return nil
 	}
 
-	if !d.IsNewResource() && tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "You can’t perform this operation on the secret because it was deleted") {
+	if !d.IsNewResource() && tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "is pending deletion") {
 		log.Printf("[WARN] Secrets Manager Secret Version (%s) not found, removing from state", d.Id())
 		d.SetId("")
 		return nil
@@ -254,7 +248,7 @@ func resourceSecretVersionDelete(d *schema.ResourceData, meta interface{}) error
 				if tfawserr.ErrCodeEquals(err, secretsmanager.ErrCodeResourceNotFoundException) {
 					return nil
 				}
-				if tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "You can’t perform this operation on the secret because it was deleted") {
+				if tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "is pending deletion") {
 					return nil
 				}
 				return fmt.Errorf("error updating Secrets Manager Secret %q Version Stage %q: %s", secretID, stage.(string), err)
