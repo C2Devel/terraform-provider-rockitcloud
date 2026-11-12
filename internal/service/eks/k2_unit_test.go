@@ -65,21 +65,105 @@ func TestResourceClusterK2Schema(t *testing.T) {
 	}
 }
 
+func TestUpdateClusterControlPlaneTierOmittedConfig(t *testing.T) {
+	// Removing the optional, computed block must preserve the current tier.
+	if err := updateClusterControlPlaneTier(nil, "test", expandControlPlaneScalingConfig(nil), time.Second); err != nil {
+		t.Fatalf("omitted config must be a no-op: %v", err)
+	}
+}
+
+func TestUpdateClusterControlPlaneTierRequiresTier(t *testing.T) {
+	if err := updateClusterControlPlaneTier(nil, "test", &eks.ControlPlaneScalingConfig{}, time.Second); err == nil || !strings.Contains(err.Error(), "missing requested control plane tier") {
+		t.Fatalf("expected missing target tier error: %v", err)
+	}
+}
+
 func TestUpdateClusterControlPlaneTierWireAndWait(t *testing.T) {
-	var posted map[string]interface{}
-	var described bool
+	for _, updateID := range []string{"update-1", ""} {
+		t.Run("updateID="+updateID, func(t *testing.T) {
+			var posted map[string]interface{}
+			var describes int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/clusters/test/update-config":
+					if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
+						t.Errorf("decode update request: %v", err)
+					}
+					fmt.Fprintf(w, `{"update":{"id":%q,"status":"InProgress"}}`, updateID)
+				case "/clusters/test":
+					status, tier := "READY", "tier-2large"
+					switch atomic.AddInt32(&describes, 1) {
+					case 1:
+						tier = "tier-large"
+					case 2:
+						status = "MODIFYING"
+					}
+					fmt.Fprintf(w, `{"cluster":{"name":"test","status":%q,"controlPlaneScalingConfig":{"tier":%q}}}`, status, tier)
+				default:
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			conn := eks.New(session.Must(session.NewSession(&aws.Config{
+				Credentials: credentials.NewStaticCredentials("test", "test", ""),
+				Endpoint:    aws.String(server.URL),
+				Region:      aws.String("ru-msk"),
+			})))
+			if err := updateClusterControlPlaneTier(conn, "test", &eks.ControlPlaneScalingConfig{Tier: aws.String("tier-2large")}, 10*time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if got := atomic.LoadInt32(&describes); got != 3 {
+				t.Fatalf("expected READY with old tier and MODIFYING to remain pending, got %d describes", got)
+			}
+			if got := posted["controlPlaneScalingConfig"].(map[string]interface{})["tier"]; got != "tier-2large" {
+				t.Fatalf("unexpected posted tier: %v", got)
+			}
+			if _, present := posted["resourcesVpcConfig"]; present {
+				t.Fatal("tier update must not include security group changes")
+			}
+		})
+	}
+}
+
+func TestUpdateClusterControlPlaneTierRejectsSynchronousFailure(t *testing.T) {
+	for _, status := range []string{"Failed", "Cancelled"} {
+		t.Run(status, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/clusters/test/update-config" {
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"update":{"id":"update-1","status":%q,"errors":[{"errorCode":"ClusterIsNotHealthy","errorMessage":"Cluster is not healthy."}]}}`, status)
+			}))
+			defer server.Close()
+			conn := eks.New(session.Must(session.NewSession(&aws.Config{
+				Credentials: credentials.NewStaticCredentials("test", "test", ""),
+				Endpoint:    aws.String(server.URL),
+				Region:      aws.String("ru-msk"),
+			})))
+
+			err := updateClusterControlPlaneTier(conn, "test", &eks.ControlPlaneScalingConfig{Tier: aws.String("tier-2large")}, 10*time.Second)
+			if err == nil || !strings.Contains(err.Error(), "ClusterIsNotHealthy") || !strings.Contains(err.Error(), status) {
+				t.Fatalf("expected synchronous update failure details, got %v", err)
+			}
+		})
+	}
+}
+
+func TestUpdateClusterControlPlaneTierRejectsClusterError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/clusters/test/update-config":
-			if err := json.NewDecoder(r.Body).Decode(&posted); err != nil {
-				t.Errorf("decode update request: %v", err)
-			}
 			_, _ = w.Write([]byte(`{"update":{"id":"update-1","status":"InProgress"}}`))
-		case "/clusters/test/updates/update-1":
-			described = true
-			_, _ = w.Write([]byte(`{"update":{"id":"update-1","status":"Successful"}}`))
+		case "/clusters/test":
+			_, _ = w.Write([]byte(`{"cluster":{"name":"test","status":"ERROR","controlPlaneScalingConfig":{"tier":"tier-2large"},"health":{"issues":[{"code":"InsufficientCapacity","message":"resize failed"}]}}}`))
 		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
 			http.NotFound(w, r)
 		}
 	}))
@@ -89,17 +173,50 @@ func TestUpdateClusterControlPlaneTierWireAndWait(t *testing.T) {
 		Endpoint:    aws.String(server.URL),
 		Region:      aws.String("ru-msk"),
 	})))
-	if err := updateClusterControlPlaneTier(conn, "test", &eks.ControlPlaneScalingConfig{Tier: aws.String("tier-2large")}, 10*time.Second); err != nil {
-		t.Fatal(err)
+	err := updateClusterControlPlaneTier(conn, "test", &eks.ControlPlaneScalingConfig{Tier: aws.String("tier-2large")}, time.Second)
+	if err == nil || !strings.Contains(err.Error(), "ERROR") || !strings.Contains(err.Error(), "resize failed") {
+		t.Fatalf("expected cluster error with health details, got %v", err)
 	}
-	if !described {
-		t.Fatal("the update must be waited for")
+}
+
+func TestWaitClusterReadyAfterUpdatePreservesFailureDetails(t *testing.T) {
+	for _, status := range []string{"FAILED", "ERROR"} {
+		t.Run(status, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"cluster":{"name":"test","status":%q,"health":{"issues":[{"code":"InsufficientCapacity","message":"update failed"}]}}}`, status)
+			}))
+			defer server.Close()
+			conn := eks.New(session.Must(session.NewSession(&aws.Config{
+				Credentials: credentials.NewStaticCredentials("test", "test", ""),
+				Endpoint:    aws.String(server.URL),
+				Region:      aws.String("ru-msk"),
+			})))
+
+			if err := waitClusterReadyAfterUpdate(statusCluster(conn, "test"), time.Second); err == nil || !strings.Contains(err.Error(), status) || !strings.Contains(err.Error(), "update failed") {
+				t.Fatalf("expected ordinary update fallback to retain failure details, got %v", err)
+			}
+		})
 	}
-	if got := posted["controlPlaneScalingConfig"].(map[string]interface{})["tier"]; got != "tier-2large" {
-		t.Fatalf("unexpected posted tier: %v", got)
-	}
-	if _, present := posted["resourcesVpcConfig"]; present {
-		t.Fatal("tier update must not include security group changes")
+}
+
+func TestWaitClusterControlPlaneTierRequiresActualTier(t *testing.T) {
+	for _, config := range []string{``, `,"controlPlaneScalingConfig":{}`, `,"controlPlaneScalingConfig":{"tier":"tier-large"}`} {
+		t.Run(config, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"cluster":{"name":"test","status":"READY"%s}}`, config)
+			}))
+			defer server.Close()
+			conn := eks.New(session.Must(session.NewSession(&aws.Config{
+				Credentials: credentials.NewStaticCredentials("test", "test", ""),
+				Endpoint:    aws.String(server.URL),
+				Region:      aws.String("ru-msk"),
+			})))
+			if err := waitClusterReadyAfterUpdate(statusClusterControlPlaneTier(conn, "test", "tier-2large"), 20*time.Millisecond); err == nil || !strings.Contains(err.Error(), "timeout") {
+				t.Fatalf("expected bounded timeout for absent or old actual tier, got %v", err)
+			}
+		})
 	}
 }
 

@@ -788,6 +788,16 @@ func resourceClusterDelete(d *schema.ResourceData, meta interface{}) error {
 }
 
 func updateClusterControlPlaneTier(conn *eks.EKS, name string, config *eks.ControlPlaneScalingConfig, timeout time.Duration) error {
+	// Omitting the optional, computed block leaves the existing tier unchanged.
+	if config == nil {
+		return nil
+	}
+
+	tier := aws.StringValue(config.Tier)
+	if tier == "" {
+		return fmt.Errorf("missing requested control plane tier for EKS Cluster (%s)", name)
+	}
+
 	input := &eks.UpdateClusterConfigInput{
 		Name:                      aws.String(name),
 		ControlPlaneScalingConfig: config,
@@ -797,8 +807,18 @@ func updateClusterControlPlaneTier(conn *eks.EKS, name string, config *eks.Contr
 	if err != nil {
 		return fmt.Errorf("error updating EKS Cluster (%s) control plane tier: %w", name, err)
 	}
+	if output == nil || output.Update == nil {
+		return fmt.Errorf("empty EKS Cluster (%s) control plane tier update response", name)
+	}
+	if status := aws.StringValue(output.Update.Status); status == eks.UpdateStatusFailed || status == eks.UpdateStatusCancelled {
+		if details := ErrorDetailsError(output.Update.Errors); details != nil {
+			return fmt.Errorf("EKS Cluster (%s) control plane tier update %s: %w", name, status, details)
+		}
+		return fmt.Errorf("EKS Cluster (%s) control plane tier update %s", name, status)
+	}
 	updateID := aws.StringValue(output.Update.Id)
-	if _, err := waitClusterUpdateSuccessful(conn, name, updateID, timeout); err != nil {
+	// C2 does not expose DescribeUpdate for control plane resize operations.
+	if err := waitClusterReadyAfterUpdate(statusClusterControlPlaneTier(conn, name, tier), timeout); err != nil {
 		return fmt.Errorf("error waiting for EKS Cluster (%s) control plane tier update (%s): %w", name, updateID, err)
 	}
 	return nil
