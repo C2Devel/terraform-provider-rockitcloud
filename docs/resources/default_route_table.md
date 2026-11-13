@@ -94,9 +94,18 @@ The following arguments are required:
 The following arguments are optional:
 
 * `propagating_vgws` - (Optional, Editable, List of strings) The list of virtual gateways for propagation.
-* `route` - (Optional, Editable, [Block](#route)) One or more route objects. This argument is processed in [attribute-as-blocks mode][attribute-as-blocks].
-It means that omitting this argument is interpreted as ignoring any existing routes. To remove all managed routes an empty list should be specified. See the [example above](#specific-example-removing-all-managed-routes-subsequently).
-* `tags` - (Optional, Editable, Map of strings) Key-value pairs to assign to the resource. If the [`default_tags` configuration block][default-tags] block is used within a provider configuration, the tags with matching keys will overwrite those defined at the provider level.
+    * _Constraints:_ The IDs must be specified in the `vgw-ABCD1234` form
+
+    ~> **Note** The routes of a VPN gateway can be propagated to one route table of the VPC only, which is the main route table by default.
+    Route propagation from the VPN gateways not specified in this argument is disabled in the main route table.
+
+* `route` - (Optional, Editable, [Block](#route)) One or more route objects.
+  This argument is processed in [attribute-as-blocks mode][attribute-as-blocks].
+  It means that omitting this argument is interpreted as ignoring any existing routes.
+  To remove all managed routes an empty list should be specified.
+  See the [example above](#specific-example-removing-all-managed-routes-subsequently).
+* `tags` - (Optional, Editable, Map of strings) Key-value pairs to assign to the route table.
+  If the [`default_tags` configuration block][default-tags] is used within a provider configuration, the tags with matching keys will overwrite those defined at the provider level.
 
 ### route
 
