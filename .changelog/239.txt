@@ -1,0 +1,11 @@
+```release-note:enhancement
+resource/aws_customer_gateway: make `bgp_asn` optional
+```
+
+```release-note:note
+resource/aws_customer_gateway, data-source/aws_customer_gateway: remove `certificate_arn` and `device_name`
+```
+
+```release-note:note
+data-source/aws_vpn_gateway: remove `amazon_side_asn` and `tags`
+```
