@@ -27,7 +27,7 @@ resource "aws_paas_service" "example" {
     size = 32
   }
 
-  # Kafka data volumes require a minimum size of 64 GiB.
+  # Kafka data volumes require at least 8 GiB; volume type restrictions also apply.
   data_volume {
     type = "gp2"
     size = 64
