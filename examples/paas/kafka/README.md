@@ -67,7 +67,9 @@ and `aws_paas_service` validation enforce this on the client side.
 
 ## Notes
 
-* `data_volume.size` must be at least 64 GiB for Kafka (validated locally).
+* Kafka data volumes must be at least 8 GiB. Volume type restrictions also apply to brokers and coordinators: `st2` requires at least 32 GiB, `st3` at least 20 GiB; `st2`, `gp2` and `io2` sizes must be multiples of 8 GiB (validated locally).
+* Volume sizes are validated when creating the service (including replacement) or changing the corresponding size or volume type. An unchanged size and type on an existing service are not revalidated on every plan.
+* HA clusters can use 16 GiB `gp2` data volumes for both brokers and dedicated coordinators.
 * `partitions` and `replication_factor` for a topic must not exceed the
   number of broker nodes (3 for HA, 1 for non-HA). The platform rejects
   invalid values with `InvalidParameterValue`.

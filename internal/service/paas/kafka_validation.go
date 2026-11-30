@@ -4,19 +4,28 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go/service/ec2"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/paas/services"
 )
 
+// kafkaMinDataVolumeSize is the minimum Kafka data volume size (GiB) accepted by K2 Cloud.
+// The platform lowered it from 64 to 8 GiB on 2026-05-27 (K2 Cloud changelog, May 2026, "Fixes").
+const kafkaMinDataVolumeSize = 8
+
 type kafkaServiceConfig struct {
-	isKafka                   bool
-	highAvailability          bool
-	hasCoordinatorBlock       bool
-	hasCoordinatorRole        bool
-	hasDataVolume             bool
-	dataVolumeSize            int
-	hasCoordinatorDataVolume  bool
-	coordinatorDataVolumeSize int
+	isKafka                             bool
+	highAvailability                    bool
+	hasCoordinatorBlock                 bool
+	hasCoordinatorRole                  bool
+	hasDataVolume                       bool
+	dataVolumeSize                      int
+	dataVolumeType                      string
+	hasCoordinatorDataVolume            bool
+	coordinatorDataVolumeSize           int
+	coordinatorDataVolumeType           string
+	skipDataVolumeValidation            bool
+	skipCoordinatorDataVolumeValidation bool
 }
 
 // validateKafkaServiceConfiguration enforces Kafka CreateService rules from K2 Cloud:
@@ -33,7 +42,12 @@ func validateKafkaServiceConfiguration(_ context.Context, d *schema.ResourceDiff
 		return validateClickHouseServiceConfiguration(d)
 	}
 
-	config := kafkaServiceConfig{}
+	config := kafkaServiceConfig{
+		skipDataVolumeValidation: !d.NewValueKnown("data_volume.0.size") ||
+			(d.Id() != "" && !d.HasChange("data_volume.0.size") && !d.HasChange("data_volume.0.type")),
+		skipCoordinatorDataVolumeValidation: !d.NewValueKnown("coordinator.0.data_volume_size") ||
+			(d.Id() != "" && !d.HasChange("coordinator.0.data_volume_size") && !d.HasChange("coordinator.0.data_volume_type")),
+	}
 
 	if _, ok := d.GetOk(services.Kafka.ServiceType()); ok {
 		config.isKafka = true
@@ -47,7 +61,11 @@ func validateKafkaServiceConfiguration(_ context.Context, d *schema.ResourceDiff
 	if v, ok := d.GetOk("data_volume"); ok {
 		if list, ok := v.([]interface{}); ok && len(list) > 0 && list[0] != nil {
 			config.hasDataVolume = true
-			config.dataVolumeSize = list[0].(map[string]interface{})["size"].(int)
+			volumeMap := list[0].(map[string]interface{})
+			config.dataVolumeSize = volumeMap["size"].(int)
+			if d.NewValueKnown("data_volume.0.type") {
+				config.dataVolumeType, _ = volumeMap["type"].(string)
+			}
 		}
 	}
 
@@ -56,6 +74,9 @@ func validateKafkaServiceConfiguration(_ context.Context, d *schema.ResourceDiff
 			config.hasCoordinatorBlock = true
 
 			coordinatorMap := list[0].(map[string]interface{})
+			if d.NewValueKnown("coordinator.0.data_volume_type") {
+				config.coordinatorDataVolumeType, _ = coordinatorMap["data_volume_type"].(string)
+			}
 			if size, ok := coordinatorMap["data_volume_size"].(int); ok && size > 0 {
 				config.hasCoordinatorDataVolume = true
 				config.coordinatorDataVolumeSize = size
@@ -86,16 +107,18 @@ func validateKafkaServiceConfig(config kafkaServiceConfig) error {
 		return nil
 	}
 
-	if config.hasDataVolume && config.dataVolumeSize < 64 {
-		return fmt.Errorf("kafka data_volume.size must be at least 64 GiB")
+	if config.hasDataVolume && !config.skipDataVolumeValidation {
+		if err := validateKafkaDataVolume("data_volume.size", config.dataVolumeType, config.dataVolumeSize); err != nil {
+			return err
+		}
 	}
 
-	if config.hasCoordinatorBlock {
+	if config.hasCoordinatorBlock && !config.skipCoordinatorDataVolumeValidation {
 		if !config.hasCoordinatorDataVolume {
-			return fmt.Errorf("kafka coordinator.data_volume_size must be set to at least 64 GiB")
+			return fmt.Errorf("kafka coordinator.data_volume_size must be set to at least %d GiB", kafkaMinDataVolumeSize)
 		}
-		if config.coordinatorDataVolumeSize < 64 {
-			return fmt.Errorf("kafka coordinator.data_volume_size must be at least 64 GiB")
+		if err := validateKafkaDataVolume("coordinator.data_volume_size", config.coordinatorDataVolumeType, config.coordinatorDataVolumeSize); err != nil {
+			return err
 		}
 	}
 
@@ -122,4 +145,27 @@ func validateKafkaServiceConfig(config kafkaServiceConfig) error {
 	return fmt.Errorf(
 		"kafka with high_availability = false requires additional_roles = [\"coordinator\"]",
 	)
+}
+
+func validateKafkaDataVolume(field, volumeType string, size int) error {
+	minimum, increment := kafkaMinDataVolumeSize, 1
+	switch volumeType {
+	case ec2.VolumeTypeSt2:
+		minimum, increment = 32, 8
+	case ec2.VolumeTypeGp2, ec2.VolumeTypeIo2:
+		increment = 8
+	case "st3":
+		minimum = 20
+	}
+
+	if size < minimum {
+		if volumeType != "" {
+			return fmt.Errorf("kafka %s must be at least %d GiB for volume type %s", field, minimum, volumeType)
+		}
+		return fmt.Errorf("kafka %s must be at least %d GiB", field, minimum)
+	}
+	if size%increment != 0 {
+		return fmt.Errorf("kafka %s must be a multiple of %d GiB for volume type %s", field, increment, volumeType)
+	}
+	return nil
 }
