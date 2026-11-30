@@ -1,5 +1,9 @@
 ## 26.3.0 (Unreleased)
 
+BUG FIXES:
+
+* resource/aws_paas_service: Lower the minimum Kafka `data_volume.size` and `coordinator.data_volume_size` from 64 to 8 GiB, enforce volume type limits, and validate sizes only when creating a service or changing the corresponding size or volume type ([#240](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/240))
+
 ## 26.2.6 (November 12, 2026)
 
 FEATURES:
