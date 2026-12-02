@@ -1649,6 +1649,7 @@ func Provider() *schema.Provider {
 			"aws_paas_prometheus_scrape_job":           paas.ResourcePrometheusScrapeJob(),
 			"aws_paas_service":                         paas.ResourceService(),
 
+			"aws_paas_kafka_acl":   paas.ResourceKafkaACL(),
 			"aws_paas_kafka_topic": paas.ResourceKafkaTopic(),
 			"aws_paas_kafka_user":  paas.ResourceKafkaUser(),
 
