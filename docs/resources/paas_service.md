@@ -628,7 +628,8 @@ resource "aws_paas_service" "kafka" {
 ```
 
 To create topics in this service, use the [aws_paas_kafka_topic](paas_kafka_topic.md) resource.
-To create users, use the [aws_paas_kafka_user](paas_kafka_user.md) resource. See also [Kafka authentication](#kafka-authentication).
+To create users and their ACLs, use the [aws_paas_kafka_user](paas_kafka_user.md) and [aws_paas_kafka_acl](paas_kafka_acl.md) resources.
+See also [Kafka authentication](#kafka-authentication).
 
 ### Prometheus service
 
@@ -1806,7 +1807,8 @@ user name and password. The client must trust the CA certificate of K2 Cloud Paa
 ~> **Note** Enabling or disabling `sasl` and `authz` restarts the brokers and closes the current client connections.
 All clients must switch to the new settings at the same time.
 
--> **Note** The cloud does not manage ACLs. Grant access to the users with the Kafka Admin API on behalf of `super_user`.
+-> **Note** The cloud does not manage ACLs. Grant access to the users with the [`aws_paas_kafka_acl`](paas_kafka_acl.md) resource,
+which uses the Kafka Admin API on behalf of `super_user`.
 
 ## Prometheus argument reference
 

@@ -21,8 +21,8 @@ even if Terraform starts them in parallel.
 to another user first. To manage the super user together with the service, use `super_user_password` of the `kafka` block
 of [`aws_paas_service`](paas_service.md#kafka-argument-reference) instead of this resource.
 
--> **Note** The cloud does not manage ACLs. When `authz = true` is set for the service, grant access to the user
-with the Kafka Admin API on behalf of `super_user`. When a user is deleted, its ACLs are kept.
+-> **Note** When `authz = true` is set for the service, grant access to the user with the
+[`aws_paas_kafka_acl`](paas_kafka_acl.md) resource. When a user is deleted, the cloud keeps its ACLs.
 
 ## Example Usage
 
