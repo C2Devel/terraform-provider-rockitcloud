@@ -1,0 +1,15 @@
+```release-note:enhancement
+resource/aws_paas_service: Add `tls`, `external`, `sasl`, `sasl_mechanism`, `authz`, `super_user` and `super_user_password` arguments and the `mtls` attribute to the `kafka` block
+```
+
+```release-note:bug
+resource/aws_paas_service: Keep Kafka authentication parameters when `options`, `logging` or `monitoring` change
+```
+
+```release-note:new-resource
+aws_paas_kafka_user
+```
+
+```release-note:enhancement
+data-source/aws_paas_service: Add Kafka authentication attributes
+```
