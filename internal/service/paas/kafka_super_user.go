@@ -66,9 +66,23 @@ func findKafkaUserByName(ctx context.Context, conn *paas.PaaS, serviceID, name s
 
 	if output != nil {
 		for _, user := range output.Users {
-			if user != nil && aws.StringValue(user.Name) == name {
-				return findServiceUserByID(ctx, conn, serviceID, aws.StringValue(user.Id))
+			if user == nil || aws.StringValue(user.Name) != name {
+				continue
 			}
+
+			// The user is already found, so it is described without listing the users again.
+			input := &paas.DescribeUserInput{ServiceId: aws.String(serviceID), UserId: user.Id}
+			described, err := conn.DescribeUserWithContext(ctx, input, request.WithLogLevel(aws.LogOff))
+
+			if err != nil {
+				return nil, err
+			}
+
+			if described == nil || described.User == nil {
+				return nil, tfresource.NewEmptyResultError(input)
+			}
+
+			return described.User, nil
 		}
 	}
 
