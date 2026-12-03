@@ -136,6 +136,12 @@ func ResourceNodeGroup() *schema.Resource {
 				Type:     schema.TypeBool,
 				Computed: true,
 			},
+			"image_id": {
+				Type:         schema.TypeString,
+				Optional:     true,
+				ForceNew:     true,
+				ValidateFunc: validation.StringMatch(regexp.MustCompile(`^cmi-[0-9A-F]{8}$`), "must be a valid cmi- image ID"),
+			},
 			"instance_types": {
 				Type:     schema.TypeList,
 				Optional: true,
@@ -363,6 +369,10 @@ func resourceNodeGroupCreate(ctx context.Context, d *schema.ResourceData, meta i
 		input.CapacityType = aws.String(v.(string))
 	}
 
+	if v, ok := d.GetOk("image_id"); ok {
+		input.ImageId = aws.String(v.(string))
+	}
+
 	if v, ok := d.GetOk("disk_size"); ok {
 		input.DiskSize = aws.Int64(int64(v.(int)))
 	}
@@ -461,6 +471,9 @@ func resourceNodeGroupRead(ctx context.Context, d *schema.ResourceData, meta int
 	d.Set("capacity_type", nodeGroup.CapacityType)
 	d.Set("cluster_name", nodeGroup.ClusterName)
 	d.Set("disk_size", nodeGroup.DiskSize)
+	if err := d.Set("image_id", aws.StringValue(nodeGroup.ImageId)); err != nil {
+		return diag.Errorf("error setting image_id: %s", err)
+	}
 
 	if err := d.Set("instance_types", aws.StringValueSlice(nodeGroup.InstanceTypes)); err != nil {
 		return diag.Errorf("error setting instance_types: %s", err)
