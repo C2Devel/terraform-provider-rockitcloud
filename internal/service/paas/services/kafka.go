@@ -9,6 +9,9 @@ import (
 // https://docs.k2.cloud/en/api/paas/parameters/kafka.html
 var kafkaVersionAllowed = []string{"3.6.1", "3.7.0"}
 
+// kafkaSASLMechanismAllowed lists the SASL mechanisms of PaaS Kafka (paas_v4_4); SCRAM-SHA-512 is the default.
+var kafkaSASLMechanismAllowed = []string{"SCRAM-SHA-256", "SCRAM-SHA-512"}
+
 type kafkaManager struct {
 	service
 }
@@ -87,7 +90,7 @@ func (s kafkaManager) serviceParametersSchema() map[string]*schema.Schema {
 			Optional:     true,
 			Computed:     true,
 			ForceNew:     true,
-			ValidateFunc: validation.StringIsNotEmpty,
+			ValidateFunc: validation.StringInSlice(kafkaSASLMechanismAllowed, false),
 		},
 		kafkaParameterSuperUser: {
 			Type:         schema.TypeString,
@@ -101,8 +104,8 @@ func (s kafkaManager) serviceParametersSchema() map[string]*schema.Schema {
 			Sensitive:    true,
 			ValidateFunc: validation.StringIsNotEmpty,
 		},
-		// TLS can be enabled on an existing service, but not disabled:
-		// disabling forces replacement (see CustomizeDiff).
+		// TLS can be enabled on an existing single-node service, but not on a high availability one,
+		// and cannot be disabled: disabling forces replacement (see CustomizeDiff).
 		kafkaParameterTLS: {
 			Type:     schema.TypeBool,
 			Optional: true,

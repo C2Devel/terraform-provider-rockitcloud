@@ -1713,13 +1713,15 @@ To switch back without data loss:
 In addition to the common arguments for all services [described above](#argument-reference),
 the `kafka` block can contain the following arguments:
 
-* `authz` - (Optional, Editable) Indicates whether ACL authorization is enabled. Requires `super_user`.
+* `authz` - (Optional, Editable) Indicates whether ACL authorization is enabled. Requires `sasl = true` and `super_user`
+  (the cloud also requires `mtls`, which is enabled by default with TLS).
   Without ACLs, users other than `super_user` have no access to topics and consumer groups.
   See [Kafka authentication](#kafka-authentication).
 * `class` - (Optional) The service class.
     * _Valid values:_ `message_broker`
     * _Default value:_ `message_broker`
-* `external` - (Optional, Editable) Indicates whether the external client listener is enabled. Requires `tls = true`.
+* `external` - (Optional, Editable) Indicates whether the client listener on port 9094 is enabled. Requires `tls = true`.
+  Without `sasl`, the listener uses SSL without authentication, with `sasl` — SASL_SSL.
 * `logging` - (Optional, Editable) The logging settings for the service. The structure of this block is [described below](#logging).
 * `monitoring` - (Optional, Editable) The monitoring settings for the service. The structure of this block is [described below](#monitoring).
 * `options` - (Optional, Editable) Map containing other Kafka parameters.
@@ -1729,7 +1731,9 @@ the `kafka` block can contain the following arguments:
 If you need to use such a parameter, contact [technical support].
 
 * `sasl` - (Optional, Editable) Indicates whether SASL authentication is enabled for the external listener. Requires `external = true`.
-* `sasl_mechanism` - (Optional, ForceNew) The SASL mechanism. The cloud uses `SCRAM-SHA-512` if the argument is not set.
+* `sasl_mechanism` - (Optional, ForceNew) The SASL mechanism.
+    * _Valid values:_ `SCRAM-SHA-256`, `SCRAM-SHA-512`
+    * _Default value:_ `SCRAM-SHA-512` (set by the cloud)
 * `super_user` - (Optional, Editable) The name of the Kafka user that is the ACL administrator of the service
   (the Kafka `super.users`). Must name an existing user of the service, unless `super_user_password` is set.
 * `super_user_password` - (Optional, Editable) The password of `super_user`. If set, the provider manages the super user itself:
@@ -1741,14 +1745,16 @@ If you need to use such a parameter, contact [technical support].
       so the password can be changed only together with `super_user`: the provider creates the new user,
       sets `super_user` to it and deletes the previous one.
 * `tls` - (Optional) Indicates whether TLS is enabled for client and inter-broker traffic.
-  TLS can be enabled on an existing service, but disabling it forces a new resource.
+  TLS can be enabled on an existing single-node service. For a service with `high_availability = true`, set it on creation:
+  the cloud does not enable TLS of an existing high availability service. Disabling TLS forces a new resource.
 * `version` - (Required) The version to install.
   The list of supported versions is available in the [user documentation][kafka-version].
 
 The `authz`, `external`, `sasl`, `sasl_mechanism`, `super_user` and `tls` arguments require the PaaS environment `paas_v4_4` or later.
 If an argument is not set, the provider keeps the value of the service. In addition, the following attribute is exported:
 
-* `mtls` - Indicates whether the internal listener requires client certificates. The cloud enables it together with `tls`.
+* `mtls` - Indicates whether the internal listener on port 9092 requires client certificates. The cloud enables it
+  by default together with `tls`; ACL authorization requires it.
 
 ### Kafka options example
 
@@ -1796,7 +1802,8 @@ The dependencies between the arguments are checked when planning:
 
 * `external = true` requires `tls = true`;
 * `sasl = true` requires `external = true`;
-* `authz = true` requires `super_user`;
+* `authz = true` requires `sasl = true` and `super_user`;
+* `tls` of a service with `high_availability = true` can be set only on creation;
 * when creating a service, `super_user` requires `super_user_password`, because the super user must exist before it is set.
 
 When TLS is enabled, the brokers accept client connections only over TLS. With SASL enabled, clients connect

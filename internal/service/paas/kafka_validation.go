@@ -173,6 +173,7 @@ func validateKafkaDataVolume(field, volumeType string, size int) error {
 
 type kafkaAuthenticationConfig struct {
 	isNewService      bool
+	enablingTLSOnHA   bool
 	tls               bool
 	external          bool
 	sasl              bool
@@ -184,7 +185,7 @@ type kafkaAuthenticationConfig struct {
 // validateKafkaAuthenticationConfiguration enforces the dependencies between the Kafka
 // authentication parameters that the cloud checks in CreateService and PatchServiceParameters
 // (paas_v4_4), and forces replacement when TLS is disabled: the cloud does not disable TLS
-// on an existing service.
+// on an existing service. TLS can be enabled on an existing single-node service only.
 func validateKafkaAuthenticationConfiguration(d *schema.ResourceDiff) error {
 	if _, ok := d.GetOk(services.Kafka.ServiceType()); !ok {
 		return nil
@@ -202,6 +203,11 @@ func validateKafkaAuthenticationConfiguration(d *schema.ResourceDiff) error {
 
 	config := kafkaAuthenticationConfig{
 		isNewService: d.Id() == "",
+	}
+	if d.Id() != "" && d.HasChange(prefix+"tls") {
+		highAvailability, _ := d.Get("high_availability").(bool)
+		o, n := d.GetChange(prefix + "tls")
+		config.enablingTLSOnHA = highAvailability && !o.(bool) && n.(bool)
 	}
 	config.tls, _ = d.Get(prefix + "tls").(bool)
 	config.external, _ = d.Get(prefix + "external").(bool)
@@ -267,6 +273,14 @@ func validateKafkaAuthenticationConfig(config kafkaAuthenticationConfig) error {
 	}
 	if config.sasl && !config.external {
 		return fmt.Errorf("kafka sasl = true requires external = true")
+	}
+	if config.enablingTLSOnHA {
+		return fmt.Errorf("kafka tls cannot be enabled on an existing service with high_availability = true: " +
+			"the cloud enables TLS of a high availability service only on creation")
+	}
+	// The cloud also requires mtls = true, which is its default value when TLS is enabled.
+	if config.authz && !config.sasl {
+		return fmt.Errorf("kafka authz = true requires sasl = true")
 	}
 	if config.authz && config.superUser == "" {
 		return fmt.Errorf("kafka authz = true requires super_user")

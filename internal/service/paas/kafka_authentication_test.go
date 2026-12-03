@@ -3,6 +3,7 @@ package paas
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -28,6 +29,8 @@ func TestValidateKafkaAuthenticationConfig(t *testing.T) {
 		{name: "sasl without external", config: kafkaAuthenticationConfig{tls: true, sasl: true}, errorText: "sasl = true requires external = true"},
 		{name: "authz without super user", config: kafkaAuthenticationConfig{tls: true, external: true, sasl: true, authz: true}, errorText: "authz = true requires super_user"},
 		{name: "authz with existing user", config: kafkaAuthenticationConfig{tls: true, external: true, sasl: true, authz: true, superUser: "svc_admin"}},
+		{name: "authz without sasl", config: kafkaAuthenticationConfig{tls: true, external: true, authz: true, superUser: "svc_admin"}, errorText: "authz = true requires sasl = true"},
+		{name: "enabling tls on HA", config: kafkaAuthenticationConfig{enablingTLSOnHA: true, tls: true}, errorText: "high_availability = true"},
 		{name: "authz with managed super user on create", config: kafkaAuthenticationConfig{isNewService: true, tls: true, external: true, sasl: true, authz: true, superUser: "svc_admin", superUserPassword: true}},
 		{name: "authz without super user password on create", config: kafkaAuthenticationConfig{isNewService: true, tls: true, external: true, sasl: true, authz: true, superUser: "svc_admin"}, errorText: "set super_user_password"},
 		{name: "super user without password on create", config: kafkaAuthenticationConfig{isNewService: true, superUser: "svc_admin"}, errorText: "set super_user_password"},
@@ -514,6 +517,56 @@ func TestDataSourceServiceKafkaAuthentication(t *testing.T) {
 	} {
 		if got := data.Get(key); got != want {
 			t.Errorf("%s = %#v, want %#v", key, got, want)
+		}
+	}
+}
+
+// The cloud enables TLS of a high availability service only on creation.
+func TestKafkaAuthenticationEnablingTLSOnHighAvailability(t *testing.T) {
+	t.Parallel()
+
+	resource := ResourceService()
+	for _, highAvailability := range []bool{false, true} {
+		config := testKafkaAuthenticationConfig(nil)
+		config["high_availability"] = highAvailability
+		if highAvailability {
+			delete(config, "additional_roles")
+			config["instance_qty"] = 3
+			config["additional_roles"] = []interface{}{"coordinator"}
+		}
+		initial := schema.TestResourceDataRaw(t, resource.Schema, config)
+		initial.SetId(testKafkaAuthenticationServiceID)
+
+		updated := testKafkaAuthenticationConfig(map[string]interface{}{"tls": true})
+		for k, v := range config {
+			if k != "kafka" {
+				updated[k] = v
+			}
+		}
+		_, err := resource.Diff(context.Background(), initial.State(), terraform.NewResourceConfigRaw(updated), nil)
+		if highAvailability {
+			if err == nil || !strings.Contains(err.Error(), "tls cannot be enabled on an existing service with high_availability = true") {
+				t.Fatalf("expected TLS validation for a high availability service, got %v", err)
+			}
+		} else if err != nil {
+			t.Fatalf("enabling TLS on a single-node service: %s", err)
+		}
+	}
+}
+
+func TestKafkaSASLMechanismValidation(t *testing.T) {
+	t.Parallel()
+
+	resource := ResourceService()
+	for mechanism, valid := range map[string]bool{"SCRAM-SHA-512": true, "SCRAM-SHA-256": true, "PLAIN": false} {
+		diags := resource.Validate(terraform.NewResourceConfigRaw(testKafkaAuthenticationConfig(map[string]interface{}{
+			"tls": true, "external": true, "sasl": true, "sasl_mechanism": mechanism,
+		})))
+		if valid && diags.HasError() {
+			t.Errorf("%s must be accepted: %#v", mechanism, diags)
+		}
+		if !valid && (!diags.HasError() || !strings.Contains(fmt.Sprintf("%v", diags), "sasl_mechanism")) {
+			t.Errorf("%s must be rejected, got %#v", mechanism, diags)
 		}
 	}
 }
