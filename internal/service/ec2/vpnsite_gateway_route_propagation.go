@@ -3,10 +3,12 @@ package ec2
 import (
 	"fmt"
 	"log"
+	"regexp"
 	"time"
 
 	"github.com/hashicorp/aws-sdk-go-base/v2/awsv1shim/v2/tfawserr"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	"github.com/hashicorp/terraform-provider-aws/internal/conns"
 	"github.com/hashicorp/terraform-provider-aws/internal/tfresource"
 )
@@ -32,6 +34,8 @@ func ResourceVPNGatewayRoutePropagation() *schema.Resource {
 				Type:     schema.TypeString,
 				Required: true,
 				ForceNew: true,
+				// Platform also accepts VPC ID but returns VPN gateway ID, state would never match.
+				ValidateFunc: validation.StringMatch(regexp.MustCompile(`^vgw-`), "must be ID of VPN gateway"),
 			},
 		},
 	}
