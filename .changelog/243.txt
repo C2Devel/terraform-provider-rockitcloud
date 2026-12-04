@@ -1,0 +1,7 @@
+```release-note:enhancement
+resource/aws_paas_service: Add `pg_repack`, `pg_squeeze` and `pg_stat_statements` to the valid values of `extensions` in the `pgsql.database` block
+```
+
+```release-note:enhancement
+resource/aws_paas_pgsql_database: Add `pg_repack`, `pg_squeeze` and `pg_stat_statements` to the valid values of `extensions`
+```

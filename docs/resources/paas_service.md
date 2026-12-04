@@ -1555,7 +1555,8 @@ The following arguments are optional:
 * `backup_db_name` - (Optional) The name of a database from the backup specified in the `backup_id` parameter.
 * `encoding` - (Optional) The database encoding.
 * `extensions` - (Optional) List of extensions for the database.
-    * _Valid values:_ `address_standardizer`, `address_standardizer_data_us`, `amcheck`, `autoinc`, `bloom`, `btree_gin`, `btree_gist`, `citext`,`cube`, `dblink`, `dict_int`, `dict_xsyn`, `earthdistance`, `fuzzystrmatch`, `hstore`, `intarray`, `isn`, `lo`, `ltree`, `moddatetime`, `pg_buffercache`, `pg_trgm`, `pg_visibility `, `pgcrypto`, `pgrowlocks`, `pgstattuple`, `postgis`, `postgis_tiger_geocoder`, `postgis_topology`, `postgres_fdw`, `seg`, `tablefunc`, `tcn`, `timescaledb`,  `tsm_system_rows`, `tsm_system_time`, `unaccent`, `uuid-ossp`, `xml2`
+    * _Valid values:_ `address_standardizer`, `address_standardizer_data_us`, `amcheck`, `autoinc`, `bloom`, `btree_gin`, `btree_gist`, `citext`,`cube`, `dblink`, `dict_int`, `dict_xsyn`, `earthdistance`, `fuzzystrmatch`, `hstore`, `intarray`, `isn`, `lo`, `ltree`, `moddatetime`, `pg_buffercache`, `pg_repack`, `pg_squeeze`, `pg_stat_statements`, `pg_trgm`, `pg_visibility `, `pgcrypto`, `pgrowlocks`, `pgstattuple`, `postgis`, `postgis_tiger_geocoder`, `postgis_topology`, `postgres_fdw`, `seg`, `tablefunc`, `tcn`, `timescaledb`,  `tsm_system_rows`, `tsm_system_time`, `unaccent`, `uuid-ossp`, `xml2`
+    * _Constraints:_ `pg_stat_statements` requires the environment version `paas_v3_6` or later, `pg_repack` and `pg_squeeze` require `paas_v4_0` or later
 * `locale` - (Optional) The database locale.
 * `owner` - (Required) The name of the user who is the database owner. This must be one of the existing users.
   Such a user cannot be deleted as long as it is the database owner.
