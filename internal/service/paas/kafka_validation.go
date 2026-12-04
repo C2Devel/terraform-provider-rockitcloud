@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/aws/aws-sdk-go/service/ec2"
+	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/paas/services"
 )
@@ -166,6 +167,118 @@ func validateKafkaDataVolume(field, volumeType string, size int) error {
 	}
 	if size%increment != 0 {
 		return fmt.Errorf("kafka %s must be a multiple of %d GiB for volume type %s", field, increment, volumeType)
+	}
+	return nil
+}
+
+type kafkaAuthenticationConfig struct {
+	isNewService      bool
+	tls               bool
+	external          bool
+	sasl              bool
+	authz             bool
+	superUser         string
+	superUserPassword bool
+}
+
+// validateKafkaAuthenticationConfiguration enforces the dependencies between the Kafka
+// authentication parameters that the cloud checks in CreateService and PatchServiceParameters
+// (paas_v4_4), and forces replacement when TLS is disabled: the cloud does not disable TLS
+// on an existing service.
+func validateKafkaAuthenticationConfiguration(d *schema.ResourceDiff) error {
+	if _, ok := d.GetOk(services.Kafka.ServiceType()); !ok {
+		return nil
+	}
+
+	prefix := services.Kafka.ServiceType() + ".0."
+	for _, k := range []string{"tls", "external", "sasl", "authz", "super_user"} {
+		// The parameters are Computed, so a parameter that is not set in the configuration
+		// is unknown in the plan of a new service and is not sent to the cloud (false or empty).
+		// A parameter set to a value that is not known yet is not validated.
+		if !d.NewValueKnown(prefix+k) && !kafkaParameterUnsetInConfig(d, k) {
+			return nil
+		}
+	}
+
+	config := kafkaAuthenticationConfig{
+		isNewService: d.Id() == "",
+	}
+	config.tls, _ = d.Get(prefix + "tls").(bool)
+	config.external, _ = d.Get(prefix + "external").(bool)
+	config.sasl, _ = d.Get(prefix + "sasl").(bool)
+	config.authz, _ = d.Get(prefix + "authz").(bool)
+	config.superUser, _ = d.Get(prefix + "super_user").(string)
+	// Only the presence of the password matters, and a generated password is unknown in the plan.
+	passwordKey := prefix + services.KafkaParameterSuperUserPassword
+	if password, _ := d.Get(passwordKey).(string); password != "" || !d.NewValueKnown(passwordKey) {
+		config.superUserPassword = true
+	}
+
+	if err := validateKafkaAuthenticationConfig(config); err != nil {
+		return err
+	}
+
+	// The cloud does not change passwords of Kafka users and does not delete the super user,
+	// so the password of the managed super user is changed together with its name.
+	if d.Id() != "" && d.HasChange(passwordKey) && !d.HasChange(prefix+"super_user") {
+		if o, _ := d.GetChange(passwordKey); o.(string) != "" {
+			return fmt.Errorf(
+				"kafka super_user_password cannot be changed for the existing super user, because the cloud does not change " +
+					"passwords of Kafka users: to rotate the password, set super_user to a new user name together with the new password, " +
+					"and the provider creates the new user, switches super_user to it and deletes the previous one",
+			)
+		}
+	}
+
+	if d.Id() != "" && d.HasChange(prefix+"tls") {
+		if o, n := d.GetChange(prefix + "tls"); o.(bool) && !n.(bool) {
+			return d.ForceNew(prefix + "tls")
+		}
+	}
+
+	return nil
+}
+
+// kafkaParameterUnsetInConfig reports whether the kafka block parameter is absent in the configuration.
+// Without the raw configuration (it is not available in some SDK code paths) the parameter is
+// considered absent.
+func kafkaParameterUnsetInConfig(d *schema.ResourceDiff, key string) bool {
+	rawConfig := d.GetRawConfig()
+	if rawConfig.IsNull() {
+		return true
+	}
+	if !rawConfig.IsKnown() || !rawConfig.Type().HasAttribute(services.ServiceTypeKafka) {
+		return false
+	}
+	rawKafka := rawConfig.GetAttr(services.ServiceTypeKafka)
+	if rawKafka.IsNull() || !rawKafka.IsKnown() || rawKafka.LengthInt() == 0 {
+		return false
+	}
+	rawParameters := rawKafka.Index(cty.NumberIntVal(0))
+	if rawParameters.IsNull() || !rawParameters.IsKnown() || !rawParameters.Type().HasAttribute(key) {
+		return false
+	}
+	return rawParameters.GetAttr(key).IsNull()
+}
+
+func validateKafkaAuthenticationConfig(config kafkaAuthenticationConfig) error {
+	if config.external && !config.tls {
+		return fmt.Errorf("kafka external = true requires tls = true")
+	}
+	if config.sasl && !config.external {
+		return fmt.Errorf("kafka sasl = true requires external = true")
+	}
+	if config.authz && config.superUser == "" {
+		return fmt.Errorf("kafka authz = true requires super_user")
+	}
+	if config.superUserPassword && config.superUser == "" {
+		return fmt.Errorf("kafka super_user_password requires super_user")
+	}
+	if config.isNewService && config.superUser != "" && !config.superUserPassword {
+		return fmt.Errorf(
+			"kafka super_user must name an existing Kafka user: when creating a service, " +
+				"set super_user_password so that the provider creates the super user",
+		)
 	}
 	return nil
 }
