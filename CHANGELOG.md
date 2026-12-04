@@ -1,5 +1,14 @@
 ## 26.3.0 (Unreleased)
 
+NOTES:
+
+* data-source/aws_vpn_gateway: remove `amazon_side_asn` and `tags` ([#239](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/239))
+* resource/aws_customer_gateway, data-source/aws_customer_gateway: remove `certificate_arn` and `device_name` ([#239](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/239))
+
+ENHANCEMENTS:
+
+* resource/aws_customer_gateway: make `bgp_asn` optional ([#239](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/239))
+
 ## 26.2.7 (November 30, 2026)
 
 BUG FIXES:
