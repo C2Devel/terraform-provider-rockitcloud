@@ -908,10 +908,17 @@ func validateSecurityGroupRuleImportString(importStr string) ([]string, error) {
 
 	log.Printf("[DEBUG] Validating import string %s", importStr)
 
-	importParts := strings.Split(strings.ToLower(importStr), "_")
+	importParts := strings.Split(importStr, "_")
 	errStr := "unexpected format of import string (%q), expected SECURITYGROUPID_TYPE_PROTOCOL_FROMPORT_TOPORT_SOURCE[_SOURCE]*: %s"
 	if len(importParts) < 6 {
 		return nil, fmt.Errorf(errStr, importStr, "too few parts")
+	}
+
+	// Security group IDs are case-sensitive, other parts are not
+	for i := 1; i < len(importParts); i++ {
+		if !strings.HasPrefix(importParts[i], "sg-") {
+			importParts[i] = strings.ToLower(importParts[i])
+		}
 	}
 
 	sgID := importParts[0]
