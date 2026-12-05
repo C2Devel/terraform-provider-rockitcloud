@@ -1288,7 +1288,7 @@ func testAccCheckSecurityGroupRuleAttributes(n string, group *ec2.SecurityGroup,
 			return fmt.Errorf("No IPPerms")
 		}
 
-		for _, r := range rules {
+		for _, r := range tfec2.MergeIPPermissions(rules) {
 			if p.ToPort != nil && r.ToPort != nil && *p.ToPort != *r.ToPort {
 				continue
 			}
