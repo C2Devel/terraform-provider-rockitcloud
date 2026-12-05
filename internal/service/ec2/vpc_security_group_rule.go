@@ -421,7 +421,7 @@ func (b ByGroupPair) Less(i, j int) bool {
 
 func findRuleMatch(p *ec2.IpPermission, rules []*ec2.IpPermission, isVPC bool) *ec2.IpPermission {
 	var rule *ec2.IpPermission
-	for _, r := range rules {
+	for _, r := range MergeIPPermissions(rules) {
 		if p.ToPort != nil && r.ToPort != nil && aws.Int64Value(p.ToPort) != aws.Int64Value(r.ToPort) {
 			continue
 		}
@@ -510,6 +510,42 @@ func findRuleMatch(p *ec2.IpPermission, rules []*ec2.IpPermission, isVPC bool) *
 		rule = r
 	}
 	return rule
+}
+
+// MergeIPPermissions joins permissions with same protocol and ports.
+// Platform returns separate permission for each source of one rule.
+func MergeIPPermissions(rules []*ec2.IpPermission) []*ec2.IpPermission {
+	var merged []*ec2.IpPermission
+	index := make(map[string]*ec2.IpPermission)
+
+	for _, r := range rules {
+		key := fmt.Sprintf("%s_%s_%s", aws.StringValue(r.IpProtocol), portKey(r.FromPort), portKey(r.ToPort))
+
+		m, ok := index[key]
+		if !ok {
+			m = &ec2.IpPermission{
+				FromPort:   r.FromPort,
+				IpProtocol: r.IpProtocol,
+				ToPort:     r.ToPort,
+			}
+			index[key] = m
+			merged = append(merged, m)
+		}
+
+		m.IpRanges = append(m.IpRanges, r.IpRanges...)
+		m.Ipv6Ranges = append(m.Ipv6Ranges, r.Ipv6Ranges...)
+		m.PrefixListIds = append(m.PrefixListIds, r.PrefixListIds...)
+		m.UserIdGroupPairs = append(m.UserIdGroupPairs, r.UserIdGroupPairs...)
+	}
+
+	return merged
+}
+
+func portKey(port *int64) string {
+	if port == nil {
+		return "nil"
+	}
+	return strconv.FormatInt(*port, 10)
 }
 
 func IPPermissionIDHash(sg_id, ruleType string, ip *ec2.IpPermission) string {
