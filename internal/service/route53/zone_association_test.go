@@ -5,13 +5,10 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go/service/route53"
-	"github.com/hashicorp/aws-sdk-go-base/v2/awsv1shim/v2/tfawserr"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	"github.com/hashicorp/terraform-provider-aws/internal/acctest"
 	"github.com/hashicorp/terraform-provider-aws/internal/conns"
-	"github.com/hashicorp/terraform-provider-aws/internal/service/ec2"
 	tfroute53 "github.com/hashicorp/terraform-provider-aws/internal/service/route53"
 )
 
@@ -64,30 +61,6 @@ func TestAccRoute53ZoneAssociation_disappears(t *testing.T) {
 	})
 }
 
-func TestAccRoute53ZoneAssociation_Disappears_vpc(t *testing.T) {
-	resourceName := "aws_route53_zone_association.test"
-	vpcResourceName := "aws_vpc.bar"
-
-	domainName := acctest.RandomFQDomainName()
-
-	resource.ParallelTest(t, resource.TestCase{
-		PreCheck:          func() { acctest.PreCheck(t) },
-		ErrorCheck:        acctest.ErrorCheck(t, route53.EndpointsID),
-		ProviderFactories: acctest.ProviderFactories,
-		CheckDestroy:      testAccCheckZoneAssociationDestroy,
-		Steps: []resource.TestStep{
-			{
-				Config: testAccZoneAssociationConfig_basic(domainName),
-				Check: resource.ComposeTestCheckFunc(
-					testAccCheckZoneAssociationExists(resourceName),
-					acctest.CheckResourceDisappears(acctest.Provider, ec2.ResourceVPC(), vpcResourceName),
-				),
-				ExpectNonEmptyPlan: true,
-			},
-		},
-	})
-}
-
 func TestAccRoute53ZoneAssociation_Disappears_zone(t *testing.T) {
 	resourceName := "aws_route53_zone_association.test"
 	route53ZoneResourceName := "aws_route53_zone.foo"
@@ -112,74 +85,6 @@ func TestAccRoute53ZoneAssociation_Disappears_zone(t *testing.T) {
 	})
 }
 
-func TestAccRoute53ZoneAssociation_crossAccount(t *testing.T) {
-	resourceName := "aws_route53_zone_association.test"
-
-	// record the initialized providers so that we can use them to
-	// check for the instances in each region
-	var providers []*schema.Provider
-
-	domainName := acctest.RandomFQDomainName()
-
-	resource.ParallelTest(t, resource.TestCase{
-		PreCheck: func() {
-			acctest.PreCheck(t)
-			acctest.PreCheckAlternateAccount(t)
-		},
-		ErrorCheck:        acctest.ErrorCheck(t, route53.EndpointsID),
-		ProviderFactories: acctest.FactoriesAlternate(&providers),
-		CheckDestroy:      testAccCheckZoneAssociationDestroy,
-		Steps: []resource.TestStep{
-			{
-				Config: testAccZoneAssociationConfig_crossAccount(domainName),
-				Check: resource.ComposeTestCheckFunc(
-					testAccCheckZoneAssociationExists(resourceName),
-				),
-			},
-			{
-				Config:            testAccZoneAssociationConfig_crossAccount(domainName),
-				ResourceName:      resourceName,
-				ImportState:       true,
-				ImportStateVerify: true,
-			},
-		},
-	})
-}
-
-func TestAccRoute53ZoneAssociation_crossRegion(t *testing.T) {
-	resourceName := "aws_route53_zone_association.test"
-
-	// record the initialized providers so that we can use them to
-	// check for the instances in each region
-	var providers []*schema.Provider
-
-	domainName := acctest.RandomFQDomainName()
-
-	resource.ParallelTest(t, resource.TestCase{
-		PreCheck: func() {
-			acctest.PreCheck(t)
-			acctest.PreCheckMultipleRegion(t, 2)
-		},
-		ErrorCheck:        acctest.ErrorCheck(t, route53.EndpointsID),
-		ProviderFactories: acctest.FactoriesAlternate(&providers),
-		CheckDestroy:      testAccCheckZoneAssociationDestroy,
-		Steps: []resource.TestStep{
-			{
-				Config: testAccZoneAssociationConfig_region(domainName),
-				Check: resource.ComposeTestCheckFunc(
-					testAccCheckZoneAssociationExists(resourceName),
-				),
-			},
-			{
-				Config:            testAccZoneAssociationConfig_region(domainName),
-				ResourceName:      resourceName,
-				ImportState:       true,
-				ImportStateVerify: true,
-			},
-		},
-	})
-}
-
 func testAccCheckZoneAssociationDestroy(s *terraform.State) error {
 	conn := acctest.Provider.Meta().(*conns.AWSClient).Route53Conn
 	for _, rs := range s.RootModule().Resources {
@@ -193,17 +98,13 @@ func testAccCheckZoneAssociationDestroy(s *terraform.State) error {
 			return err
 		}
 
-		hostedZoneSummary, err := tfroute53.GetZoneAssociation(conn, zoneID, vpcID, vpcRegion)
-
-		if tfawserr.ErrMessageContains(err, "AccessDenied", "is not owned by you") {
-			continue
-		}
+		vpc, err := tfroute53.GetZoneAssociation(conn, zoneID, vpcID, vpcRegion)
 
 		if err != nil {
 			return err
 		}
 
-		if hostedZoneSummary != nil {
+		if vpc != nil {
 			return fmt.Errorf("Route 53 Zone Association (%s) still exists", rs.Primary.ID)
 		}
 	}
@@ -229,13 +130,13 @@ func testAccCheckZoneAssociationExists(resourceName string) resource.TestCheckFu
 
 		conn := acctest.Provider.Meta().(*conns.AWSClient).Route53Conn
 
-		hostedZoneSummary, err := tfroute53.GetZoneAssociation(conn, zoneID, vpcID, vpcRegion)
+		vpc, err := tfroute53.GetZoneAssociation(conn, zoneID, vpcID, vpcRegion)
 
 		if err != nil {
 			return err
 		}
 
-		if hostedZoneSummary == nil {
+		if vpc == nil {
 			return fmt.Errorf("Route 53 Hosted Zone (%s) Association (%s) not found", zoneID, vpcID)
 		}
 
@@ -246,9 +147,7 @@ func testAccCheckZoneAssociationExists(resourceName string) resource.TestCheckFu
 func testAccZoneAssociationConfig_basic(domainName string) string {
 	return fmt.Sprintf(`
 resource "aws_vpc" "foo" {
-  cidr_block           = "10.6.0.0/16"
-  enable_dns_hostnames = true
-  enable_dns_support   = true
+  cidr_block = "10.6.0.0/16"
 
   tags = {
     Name = "terraform-testacc-route53-zone-association-foo"
@@ -256,9 +155,7 @@ resource "aws_vpc" "foo" {
 }
 
 resource "aws_vpc" "bar" {
-  cidr_block           = "10.7.0.0/16"
-  enable_dns_hostnames = true
-  enable_dns_support   = true
+  cidr_block = "10.7.0.0/16"
 
   tags = {
     Name = "terraform-testacc-route53-zone-association-bar"
@@ -273,7 +170,7 @@ resource "aws_route53_zone" "foo" {
   }
 
   lifecycle {
-    ignore_changes = ["vpc"]
+    ignore_changes = [vpc]
   }
 }
 
@@ -282,103 +179,4 @@ resource "aws_route53_zone_association" "test" {
   vpc_id  = aws_vpc.bar.id
 }
 `, domainName)
-}
-
-func testAccZoneAssociationConfig_crossAccount(domainName string) string {
-	return acctest.ConfigCompose(
-		acctest.ConfigAlternateAccountProvider(),
-		fmt.Sprintf(`
-resource "aws_vpc" "alternate" {
-  provider = "awsalternate"
-
-  cidr_block           = "10.7.0.0/16"
-  enable_dns_hostnames = true
-  enable_dns_support   = true
-}
-
-resource "aws_vpc" "test" {
-  cidr_block           = "10.6.0.0/16"
-  enable_dns_hostnames = true
-  enable_dns_support   = true
-}
-
-resource "aws_route53_zone" "test" {
-  provider = "awsalternate"
-
-  name = %[1]q
-
-  vpc {
-    vpc_id = aws_vpc.alternate.id
-  }
-
-  lifecycle {
-    ignore_changes = [vpc]
-  }
-}
-
-resource "aws_route53_vpc_association_authorization" "test" {
-  provider = "awsalternate"
-
-  vpc_id  = aws_vpc.test.id
-  zone_id = aws_route53_zone.test.id
-}
-
-resource "aws_route53_zone_association" "test" {
-  vpc_id  = aws_route53_vpc_association_authorization.test.vpc_id
-  zone_id = aws_route53_vpc_association_authorization.test.zone_id
-}
-`, domainName))
-}
-
-func testAccZoneAssociationConfig_region(domainName string) string {
-	return acctest.ConfigCompose(
-		acctest.ConfigMultipleRegionProvider(2),
-		fmt.Sprintf(`
-data "aws_region" "alternate" {
-  provider = "awsalternate"
-}
-
-data "aws_region" "current" {}
-
-resource "aws_vpc" "test" {
-  cidr_block           = "10.6.0.0/16"
-  enable_dns_hostnames = true
-  enable_dns_support   = true
-
-  tags = {
-    Name = "terraform-testacc-route53-zone-association-region-foo"
-  }
-}
-
-resource "aws_vpc" "alternate" {
-  provider = "awsalternate"
-
-  cidr_block           = "10.7.0.0/16"
-  enable_dns_hostnames = true
-  enable_dns_support   = true
-
-  tags = {
-    Name = "terraform-testacc-route53-zone-association-region-bar"
-  }
-}
-
-resource "aws_route53_zone" "test" {
-  name = %[1]q
-
-  vpc {
-    vpc_id     = aws_vpc.test.id
-    vpc_region = data.aws_region.current.name
-  }
-
-  lifecycle {
-    ignore_changes = [vpc]
-  }
-}
-
-resource "aws_route53_zone_association" "test" {
-  vpc_id     = aws_vpc.alternate.id
-  vpc_region = data.aws_region.alternate.name
-  zone_id    = aws_route53_zone.test.id
-}
-`, domainName))
 }

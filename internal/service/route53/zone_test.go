@@ -717,6 +717,11 @@ resource "aws_vpc" "test2" {
   tags = {
     Name = %[1]q
   }
+
+  # Platform does not delete VPC associated with zone, so zone update must go first
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 resource "aws_route53_zone" "test" {
