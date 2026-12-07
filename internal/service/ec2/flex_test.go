@@ -237,6 +237,47 @@ func TestExpandIPPerms_NegOneProtocol(t *testing.T) {
 	}
 }
 
+func TestExpandIPPerms_protocolWithoutPorts(t *testing.T) {
+	group := &ec2.SecurityGroup{
+		GroupId: aws.String("sg-11111"),
+		VpcId:   aws.String("vpc-11111"),
+	}
+
+	cases := []struct {
+		protocol string
+		fromPort int
+		toPort   int
+		wantErr  bool
+	}{
+		{protocol: "47", fromPort: 0, toPort: 0},
+		{protocol: "47", fromPort: 10, toPort: 20, wantErr: true},
+		{protocol: "all", fromPort: 0, toPort: 65535, wantErr: true},
+		{protocol: "-1", fromPort: 0, toPort: 0},
+		{protocol: "6", fromPort: 10, toPort: 20},
+		{protocol: "icmp", fromPort: 8, toPort: 0},
+		{protocol: "58", fromPort: -1, toPort: -1},
+	}
+
+	for _, tc := range cases {
+		configured := []interface{}{
+			map[string]interface{}{
+				"protocol":    tc.protocol,
+				"from_port":   tc.fromPort,
+				"to_port":     tc.toPort,
+				"cidr_blocks": []interface{}{"10.0.0.0/8"},
+			},
+		}
+
+		_, err := ExpandIPPerms(group, configured)
+		if tc.wantErr && err == nil {
+			t.Errorf("protocol %q ports %d-%d: expected error", tc.protocol, tc.fromPort, tc.toPort)
+		}
+		if !tc.wantErr && err != nil {
+			t.Errorf("protocol %q ports %d-%d: unexpected error: %s", tc.protocol, tc.fromPort, tc.toPort, err)
+		}
+	}
+}
+
 func TestProtocolHasPorts(t *testing.T) {
 	for _, v := range []string{"tcp", "6", "UDP", "17", "icmp", "1"} {
 		if !protocolHasPorts(v) {
