@@ -1,0 +1,15 @@
+```release-note:bug
+resource/aws_security_group_rule: fix import failing with `InvalidGroupId.Malformed` for security group IDs with uppercase letters
+```
+
+```release-note:bug
+resource/aws_security_group_rule: fix creation timing out with `Error finding matching security group rule` when several CIDR blocks are specified
+```
+
+```release-note:bug
+resource/aws_security_group_rule: ignore `from_port` and `to_port` for protocols other than `icmp`, `tcp` and `udp` instead of timing out on creation with `Error finding matching security group rule`
+```
+
+```release-note:enhancement
+resource/aws_security_group, resource/aws_default_security_group: require `from_port` and `to_port` of `ingress` and `egress` rules to be `0` for protocols other than `icmp`, `tcp` and `udp` instead of showing changes on every plan
+```
