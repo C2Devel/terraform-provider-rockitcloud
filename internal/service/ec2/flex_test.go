@@ -237,6 +237,39 @@ func TestExpandIPPerms_NegOneProtocol(t *testing.T) {
 	}
 }
 
+func TestProtocolHasPorts(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		protocol string
+		hasPorts bool
+	}{
+		{protocol: "tcp", hasPorts: true},
+		{protocol: "6", hasPorts: true},
+		{protocol: "UDP", hasPorts: true},
+		{protocol: "17", hasPorts: true},
+		{protocol: "icmp", hasPorts: true},
+		{protocol: "1", hasPorts: true},
+		{protocol: "-1", hasPorts: false},
+		{protocol: "all", hasPorts: false},
+		{protocol: "47", hasPorts: false},
+		{protocol: "50", hasPorts: false},
+		{protocol: "icmpv6", hasPorts: false},
+		{protocol: "58", hasPorts: false},
+		{protocol: "ipv6-icmp", hasPorts: false},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.protocol, func(t *testing.T) {
+			t.Parallel()
+
+			if got := protocolHasPorts(ProtocolForValue(tc.protocol)); got != tc.hasPorts {
+				t.Errorf("protocol %q: expected hasPorts %t, got %t", tc.protocol, tc.hasPorts, got)
+			}
+		})
+	}
+}
+
 func TestExpandIPPerms_nonVPC(t *testing.T) {
 	hash := schema.HashString
 
