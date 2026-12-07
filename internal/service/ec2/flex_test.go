@@ -237,6 +237,20 @@ func TestExpandIPPerms_NegOneProtocol(t *testing.T) {
 	}
 }
 
+func TestProtocolHasPorts(t *testing.T) {
+	for _, v := range []string{"tcp", "6", "UDP", "17", "icmp", "1"} {
+		if !protocolHasPorts(v) {
+			t.Errorf("protocol %q should have ports", v)
+		}
+	}
+
+	for _, v := range []string{"-1", "all", "47", "50", "icmpv6", "58"} {
+		if protocolHasPorts(v) {
+			t.Errorf("protocol %q should not have ports", v)
+		}
+	}
+}
+
 func TestExpandIPPerms_nonVPC(t *testing.T) {
 	hash := schema.HashString
 

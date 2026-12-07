@@ -1337,6 +1337,15 @@ func ProtocolForValue(v string) string {
 	return protocol
 }
 
+// Platform ignores ports of other protocols.
+func protocolHasPorts(protocol string) bool {
+	switch ProtocolForValue(protocol) {
+	case "tcp", "udp", "icmp":
+		return true
+	}
+	return false
+}
+
 // a map of protocol names and their codes, defined at
 // https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml,
 // documented to be supported by AWS Security Groups

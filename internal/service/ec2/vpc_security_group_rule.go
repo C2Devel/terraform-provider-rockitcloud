@@ -60,10 +60,10 @@ func ResourceSecurityGroupRule() *schema.Resource {
 				Type:     schema.TypeInt,
 				Required: true,
 				ForceNew: true,
-				// Support existing configurations that have non-zero from_port and to_port defined with all protocols
+				// Support existing configurations that have non-zero from_port and to_port defined with protocols without ports
 				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
 					protocol := ProtocolForValue(d.Get("protocol").(string))
-					if protocol == "-1" && old == "0" {
+					if !protocolHasPorts(protocol) && old == "0" {
 						return true
 					}
 					return false
@@ -74,10 +74,10 @@ func ResourceSecurityGroupRule() *schema.Resource {
 				Type:     schema.TypeInt,
 				Required: true,
 				ForceNew: true,
-				// Support existing configurations that have non-zero from_port and to_port defined with all protocols
+				// Support existing configurations that have non-zero from_port and to_port defined with protocols without ports
 				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
 					protocol := ProtocolForValue(d.Get("protocol").(string))
-					if protocol == "-1" && old == "0" {
+					if !protocolHasPorts(protocol) && old == "0" {
 						return true
 					}
 					return false
@@ -623,8 +623,8 @@ func expandIPPerm(d *schema.ResourceData, sg *ec2.SecurityGroup) (*ec2.IpPermiss
 	protocol := ProtocolForValue(d.Get("protocol").(string))
 	perm.IpProtocol = aws.String(protocol)
 
-	// InvalidParameterValue: When protocol is ALL, you cannot specify from-port.
-	if protocol != "-1" {
+	// Platform stores 0 for ports of protocols without ports, so rule with other ports sent is never found
+	if protocolHasPorts(protocol) {
 		perm.FromPort = aws.Int64(int64(d.Get("from_port").(int)))
 		perm.ToPort = aws.Int64(int64(d.Get("to_port").(int)))
 	}
