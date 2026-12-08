@@ -5,6 +5,10 @@ NOTES:
 * data-source/aws_vpn_gateway: remove `amazon_side_asn` and `tags` ([#239](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/239))
 * resource/aws_customer_gateway, data-source/aws_customer_gateway: remove `certificate_arn` and `device_name` ([#239](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/239))
 
+FEATURES:
+
+* **New Resource:** `aws_vpn_connection` ([#238](https://github.com/C2Devel/terraform-provider-rockitcloud/pull/238))
+
 ENHANCEMENTS:
 
 * resource/aws_customer_gateway: make `bgp_asn` optional ([#239](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/239))
