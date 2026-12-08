@@ -47,15 +47,15 @@ func ExpandIPPerms(
 		perm.ToPort = aws.Int64(int64(m["to_port"].(int)))
 		perm.IpProtocol = aws.String(m["protocol"].(string))
 
-		// When protocol is "-1", AWS won't store any ports for the
-		// rule, but also won't error if the user specifies ports other
-		// than '0'. Force the user to make a deliberate '0' port
-		// choice when specifying a "-1" protocol, and tell them about
-		// AWS's behavior in the error message.
-		if aws.StringValue(perm.IpProtocol) == "-1" && (aws.Int64Value(perm.FromPort) != 0 || aws.Int64Value(perm.ToPort) != 0) {
+		// Platform stores 0 as ports of protocols other than tcp, udp and icmp
+		// and does not error on other values, which cause diff on every apply.
+		// Force deliberate 0 port choice, as upstream does for "-1" protocol.
+		protocol := aws.StringValue(perm.IpProtocol)
+		if !protocolHasPorts(protocol) && ProtocolForValue(protocol) != "icmpv6" &&
+			(aws.Int64Value(perm.FromPort) != 0 || aws.Int64Value(perm.ToPort) != 0) {
 			return nil, fmt.Errorf(
-				"from_port (%d) and to_port (%d) must both be 0 to use the 'ALL' \"-1\" protocol!",
-				*perm.FromPort, *perm.ToPort)
+				"from_port (%d) and to_port (%d) must both be 0 for protocol %q, ports apply only to tcp, udp and icmp",
+				*perm.FromPort, *perm.ToPort, protocol)
 		}
 
 		var groups []string

@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"reflect"
 	"testing"
 )
 
@@ -136,6 +137,35 @@ func TestValidCustomerGatewayBGPASN(t *testing.T) {
 		_, errors := validCustomerGatewayBGPASN(v, "bgp_asn")
 		if len(errors) == 0 {
 			t.Fatalf("%q should be an invalid ASN", v)
+		}
+	}
+}
+
+func TestValidateSecurityGroupRuleImportString(t *testing.T) {
+	cases := map[string][]string{
+		"sg-523AB9AC_INGRESS_TCP_80_80_sg-1A2B3C4D":  {"sg-523AB9AC", "ingress", "tcp", "80", "80", "sg-1A2B3C4D"},
+		"sg-523AB9AC_egress_TCP_80_80_2001:DB8::/32": {"sg-523AB9AC", "egress", "tcp", "80", "80", "2001:db8::/32"},
+		"sg-523AB9AC_ingress_47_0_0_SELF":            {"sg-523AB9AC", "ingress", "47", "0", "0", "self"},
+	}
+
+	for importStr, expected := range cases {
+		parts, err := validateSecurityGroupRuleImportString(importStr)
+		if err != nil {
+			t.Fatalf("%q: unexpected error: %s", importStr, err)
+		}
+		if !reflect.DeepEqual(parts, expected) {
+			t.Fatalf("%q: expected %q, got %q", importStr, expected, parts)
+		}
+	}
+
+	invalid := []string{
+		"SG-523AB9AC_ingress_tcp_80_80_10.0.0.0/8",
+		"sg-523AB9AC_inbound_tcp_80_80_10.0.0.0/8",
+		"sg-523AB9AC_ingress_gre_0_0_10.0.0.0/8",
+	}
+	for _, v := range invalid {
+		if _, err := validateSecurityGroupRuleImportString(v); err == nil {
+			t.Fatalf("%q should be an invalid import string", v)
 		}
 	}
 }

@@ -7,6 +7,7 @@ description: |-
 ---
 
 [attribute-as-blocks]: https://www.terraform.io/docs/configuration/attr-as-blocks.html
+[create-before-destroy]: https://www.terraform.io/language/meta-arguments/lifecycle#create_before_destroy
 [default-tags]: https://registry.terraform.io/providers/hashicorp/aws/latest/docs#default_tags-configuration-block
 [protocol-number]: https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml
 [security-groups]: https://docs.k2.cloud/en/services/security/securitygroups.html
@@ -24,24 +25,24 @@ For more information about security groups, see the documentation on [Security g
 
 ## Example usage
 
-### Specific example
+### Basic example
 
 ```terraform
-resource "aws_vpc" "main" {
+resource "aws_vpc" "example" {
   cidr_block = "10.1.0.0/16"
 }
 
-resource "aws_security_group" "allow_tls" {
+resource "aws_security_group" "example" {
   name        = "allow_tls"
   description = "Allow TLS inbound traffic"
-  vpc_id      = aws_vpc.main.id
+  vpc_id      = aws_vpc.example.id
 
   ingress {
     description = "TLS from VPC"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = [aws_vpc.main.cidr_block]
+    cidr_blocks = [aws_vpc.example.cidr_block]
   }
 
   egress {
@@ -57,7 +58,10 @@ resource "aws_security_group" "allow_tls" {
 }
 ```
 
-~> **Note on egress rules** By default, the cloud creates an `ALLOW ALL` egress rule when creating a new security group inside a VPC. When creating a new security group inside a VPC, **Terraform will remove this default rule**, and require you specifically re-create it if you desire that rule. We feel this leads to fewer surprises in terms of controlling your egress rules. If you desire this rule to be in place, you can use this `egress` block:
+~> **Note on egress rules** By default, the cloud creates an `ALLOW ALL` egress rule when creating a new security group inside a VPC.
+When creating a new security group inside a VPC, **Terraform will remove this default rule**, and require you specifically re-create it if you desire that rule.
+We feel this leads to fewer surprises in terms of controlling your egress rules.
+If you desire this rule to be in place, you can use this `egress` block:
 
 ```terraform
 resource "aws_security_group" "example" {
@@ -74,12 +78,18 @@ resource "aws_security_group" "example" {
 
 ### Change of name or name-prefix value
 
-Security group's name cannot be edited after the resource is created. In fact, the `name` and `name-prefix` arguments force the creation of a new security group resource when they change value. In that case, Terraform first deletes the existing security group resource and then it creates a new one. If the existing security group is associated to a network interface resource, the deletion cannot complete. The reason is that network interface resources cannot be left with no security group attached and the new one is not yet available at that point.
+Security group's name cannot be edited after the resource is created.
+In fact, the `name` and `name-prefix` arguments force the creation of a new security group resource when they change value.
+In that case, Terraform first deletes the existing security group resource and then it creates a new one.
+If the existing security group is associated to a network interface resource, the deletion cannot complete.
+The reason is that network interface resources cannot be left with no security group attached and the new one is not yet available at that point.
 
-It is required to invert the default behavior of Terraform. That is, first the new security group resource must be created, then associated to possible network interface resources and finally the old security group can be detached and deleted. To force this behavior, you must set the [create_before_destroy](https://www.terraform.io/language/meta-arguments/lifecycle#create_before_destroy) property:
+It is required to invert the default behavior of Terraform.
+That is, first the new security group resource must be created, then associated to possible network interface resources and finally the old security group can be detached and deleted.
+To force this behavior, you must set the [create_before_destroy][create-before-destroy] property:
 
 ```terraform
-resource "aws_security_group" "sg_with_changeable_name" {
+resource "aws_security_group" "example" {
   name = "changeable-name"
   # ... other configuration ...
 
@@ -118,8 +128,8 @@ The following arguments are required:
 * `from_port` - (Required, Editable, Integer) The start of the port range (or ICMP message type number if the `protocol` value is `icmp`).
 * `protocol` - (Required, Editable, String) The protocol to match.
     * _Constraints:_
-        * If using the `-1` value (semantically equivalent to `all`, which is not a valid value here), you must specify the `from_port` and `to_port` arguments values equal to `0`
-        * If the `protocol` value is not `icmp`, `tcp`, `udp`, or `-1`, then refer to the [protocol number][protocol-number] for detailed information
+        * If the value is not `icmp`, `tcp` or `udp`, then the `from_port` and `to_port` values must be `0`
+        * If the `protocol` value is not `icmp`, `tcp`, `udp` or `-1`, then refer to the [protocol number][protocol-number] for detailed information
 * `to_port` - (Required, Editable, Integer) The end of the port range (or ICMP message code if the `protocol` value is `icmp`).
 
 The following arguments are optional:
@@ -140,8 +150,8 @@ The following arguments are required:
 * `from_port` - (Required, Editable, Integer) The start of the port range (or ICMP message type number if the `protocol` value is `icmp`).
 * `protocol` - (Required, Editable, String) The protocol to match.
     * _Constraints:_
-        * If using the `-1` value (semantically equivalent to `all`, which is not a valid value here), you must specify the `from_port` and `to_port` arguments values equal to `0`
-        * If the `protocol` value is not `icmp`, `tcp`, `udp`, or `-1`, then refer to the [protocol number][protocol-number] for detailed information
+        * If the value is not `icmp`, `tcp` or `udp`, then the `from_port` and `to_port` values must be `0`
+        * If the `protocol` value is not `icmp`, `tcp`, `udp` or `-1`, then refer to the [protocol number][protocol-number] for detailed information
 * `to_port` - (Required, Editable, Integer) The end of the port range (or ICMP message code if the `protocol` value is `icmp`).
 
 The following arguments are optional:

@@ -6,12 +6,14 @@ description: |-
   Manages a security group rule.
 ---
 
+[protocol-number]: https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml
+
 # Resource: aws_security_group_rule
 
 Manages a security group rule.
 Represents a single `ingress` or `egress` group rule, which can be added to external security groups.
 
-~> **Note** Terraform currently provides both a standalone security group rule resource (a single `ingress` or `egress` rule), and a [`aws_security_group`](security_group.md) with `ingress` and `egress` rules defined inline.
+~> **Note** Terraform currently provides both a standalone security group rule resource (a single `ingress` or `egress` rule) and an [`aws_security_group`](security_group.md) resource with `ingress` and `egress` rules defined inline.
 At this time you cannot use a security group with inline rules in conjunction with any security group rule resources.
 Doing so will cause a conflict of rule settings and will overwrite rules.
 
@@ -20,7 +22,7 @@ This API behavior cannot be controlled by Terraform and may generate warnings in
 
 ## Example usage
 
-### Specific example
+### Basic example
 
 ```terraform
 resource "aws_vpc" "example" {
@@ -28,8 +30,8 @@ resource "aws_vpc" "example" {
 }
 
 resource "aws_security_group" "example" {
-  name        = "test_security_group"
-  description = "test_security_group"
+  name        = "allow_tcp"
+  description = "Allow TCP inbound traffic"
   vpc_id      = aws_vpc.example.id
 }
 
@@ -49,7 +51,9 @@ The following arguments are required:
 
 * `from_port` - (Required, Forces new resource, Integer) The start of the port range (or ICMP message type number if the `protocol` value is `icmp`).
 * `protocol` - (Required, Forces new resource, String) The protocol to match.
-    * _Constraints:_ If the value is not `icmp`, `tcp`, `udp`, or `all`, then use the [protocol number](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml)
+    * _Constraints:_
+        * If the value is not `icmp`, `tcp`, `udp` or `all`, then use the [protocol number][protocol-number]
+        * If the value is not `icmp`, `tcp` or `udp`, then the `from_port` and `to_port` values are ignored
 * `security_group_id` - (Required, Forces new resource, String) The ID of the security group to apply this rule to.
 * `to_port` - (Required, Forces new resource, Integer) The end of the port range (or ICMP message code if the `protocol` value is `icmp`).
 * `type` - (Required, Forces new resource, String) The type of the rule being created.
@@ -62,11 +66,11 @@ The following arguments are optional:
 * `description` - (Optional, Editable, String) The description of the rule.
 * `ipv6_cidr_blocks` - (Optional, Forces new resource, List of strings) The list of IPv6 CIDR blocks.
     * _Constraints:_ Cannot be specified with `source_security_group_id` or `self`
-* `self` - (Optional, Forces new resource, Boolean) Indicated whether the security group itself will be added as a source to this ingress rule.
+* `self` - (Optional, Forces new resource, Boolean) Indicates whether the security group itself will be added as a source to this rule.
     * _Default value:_ `false`
-    * _Constraints:_ Cannot be specified with `cidr_blocks`, `ipv6_cidr_blocks`, or `source_security_group_id`
+    * _Constraints:_ Cannot be specified with `cidr_blocks`, `ipv6_cidr_blocks` or `source_security_group_id`
 * `source_security_group_id` - (Optional, Forces new resource, String) The ID of the security group to allow access to/from, depending on the `type`.
-    * _Constraints:_ Cannot be specified with `cidr_blocks`, `ipv6_cidr_blocks`, or `self`
+    * _Constraints:_ Cannot be specified with `cidr_blocks`, `ipv6_cidr_blocks` or `self`
 
 ## Attribute reference
 
@@ -88,4 +92,24 @@ Timeouts usage for security group rules is not currently supported.
 
 ## Import
 
-Import of the security group rules is not currently supported.
+A security group rule can be imported using the security group ID, `type`, `protocol`, `from_port`, `to_port` and sources (CIDR blocks, `self` or a security group ID) separated by underscores (`_`).
+All parts are required.
+Security group IDs are case-sensitive.
+
+For example, import an ingress rule for TCP port 8000 with the `10.0.3.0/24` CIDR block like this:
+
+```
+$ terraform import aws_security_group_rule.example sg-12345678_ingress_tcp_8000_8000_10.0.3.0/24
+```
+
+Import a rule with several CIDR blocks like this:
+
+```
+$ terraform import aws_security_group_rule.example sg-12345678_ingress_tcp_80_82_10.0.3.0/24_10.0.4.0/24
+```
+
+Import a rule with a security group as a source like this:
+
+```
+$ terraform import aws_security_group_rule.example sg-12345678_ingress_tcp_22_22_sg-87654321
+```

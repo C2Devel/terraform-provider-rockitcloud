@@ -60,10 +60,10 @@ func ResourceSecurityGroupRule() *schema.Resource {
 				Type:     schema.TypeInt,
 				Required: true,
 				ForceNew: true,
-				// Support existing configurations that have non-zero from_port and to_port defined with all protocols
+				// Support existing configurations that have non-zero from_port and to_port defined with protocols without ports
 				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
 					protocol := ProtocolForValue(d.Get("protocol").(string))
-					if protocol == "-1" && old == "0" {
+					if !protocolHasPorts(protocol) && old == "0" {
 						return true
 					}
 					return false
@@ -74,10 +74,10 @@ func ResourceSecurityGroupRule() *schema.Resource {
 				Type:     schema.TypeInt,
 				Required: true,
 				ForceNew: true,
-				// Support existing configurations that have non-zero from_port and to_port defined with all protocols
+				// Support existing configurations that have non-zero from_port and to_port defined with protocols without ports
 				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
 					protocol := ProtocolForValue(d.Get("protocol").(string))
-					if protocol == "-1" && old == "0" {
+					if !protocolHasPorts(protocol) && old == "0" {
 						return true
 					}
 					return false
@@ -421,7 +421,7 @@ func (b ByGroupPair) Less(i, j int) bool {
 
 func findRuleMatch(p *ec2.IpPermission, rules []*ec2.IpPermission, isVPC bool) *ec2.IpPermission {
 	var rule *ec2.IpPermission
-	for _, r := range rules {
+	for _, r := range MergeIPPermissions(rules) {
 		if p.ToPort != nil && r.ToPort != nil && aws.Int64Value(p.ToPort) != aws.Int64Value(r.ToPort) {
 			continue
 		}
@@ -512,6 +512,42 @@ func findRuleMatch(p *ec2.IpPermission, rules []*ec2.IpPermission, isVPC bool) *
 	return rule
 }
 
+// MergeIPPermissions joins permissions with same protocol and ports.
+// Platform returns separate permission for each source of one rule.
+func MergeIPPermissions(rules []*ec2.IpPermission) []*ec2.IpPermission {
+	var merged []*ec2.IpPermission
+	index := make(map[string]*ec2.IpPermission)
+
+	for _, r := range rules {
+		key := fmt.Sprintf("%s_%s_%s", aws.StringValue(r.IpProtocol), portKey(r.FromPort), portKey(r.ToPort))
+
+		m, ok := index[key]
+		if !ok {
+			m = &ec2.IpPermission{
+				FromPort:   r.FromPort,
+				IpProtocol: r.IpProtocol,
+				ToPort:     r.ToPort,
+			}
+			index[key] = m
+			merged = append(merged, m)
+		}
+
+		m.IpRanges = append(m.IpRanges, r.IpRanges...)
+		m.Ipv6Ranges = append(m.Ipv6Ranges, r.Ipv6Ranges...)
+		m.PrefixListIds = append(m.PrefixListIds, r.PrefixListIds...)
+		m.UserIdGroupPairs = append(m.UserIdGroupPairs, r.UserIdGroupPairs...)
+	}
+
+	return merged
+}
+
+func portKey(port *int64) string {
+	if port == nil {
+		return "nil"
+	}
+	return strconv.FormatInt(*port, 10)
+}
+
 func IPPermissionIDHash(sg_id, ruleType string, ip *ec2.IpPermission) string {
 	var buf bytes.Buffer
 	buf.WriteString(fmt.Sprintf("%s-", sg_id))
@@ -587,8 +623,8 @@ func expandIPPerm(d *schema.ResourceData, sg *ec2.SecurityGroup) (*ec2.IpPermiss
 	protocol := ProtocolForValue(d.Get("protocol").(string))
 	perm.IpProtocol = aws.String(protocol)
 
-	// InvalidParameterValue: When protocol is ALL, you cannot specify from-port.
-	if protocol != "-1" {
+	// Platform stores 0 for ports of protocols without ports, so rule with other ports sent is never found
+	if protocolHasPorts(protocol) {
 		perm.FromPort = aws.Int64(int64(d.Get("from_port").(int)))
 		perm.ToPort = aws.Int64(int64(d.Get("to_port").(int)))
 	}
@@ -908,10 +944,17 @@ func validateSecurityGroupRuleImportString(importStr string) ([]string, error) {
 
 	log.Printf("[DEBUG] Validating import string %s", importStr)
 
-	importParts := strings.Split(strings.ToLower(importStr), "_")
+	importParts := strings.Split(importStr, "_")
 	errStr := "unexpected format of import string (%q), expected SECURITYGROUPID_TYPE_PROTOCOL_FROMPORT_TOPORT_SOURCE[_SOURCE]*: %s"
 	if len(importParts) < 6 {
 		return nil, fmt.Errorf(errStr, importStr, "too few parts")
+	}
+
+	// Security group IDs are case-sensitive, other parts are not
+	for i := 1; i < len(importParts); i++ {
+		if !strings.HasPrefix(importParts[i], "sg-") {
+			importParts[i] = strings.ToLower(importParts[i])
+		}
 	}
 
 	sgID := importParts[0]

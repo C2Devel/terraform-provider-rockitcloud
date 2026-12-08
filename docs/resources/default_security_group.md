@@ -9,6 +9,7 @@ description: |-
 [attribute-as-blocks]: https://www.terraform.io/docs/configuration/attr-as-blocks.html
 [default-security-groups]: https://docs.k2.cloud/en/services/security/securitygroups.html#id3
 [default-tags]: https://registry.terraform.io/providers/hashicorp/aws/latest/docs#default_tags-configuration-block
+[protocol-number]: https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml
 
 # Resource: aws_default_security_group
 
@@ -102,8 +103,8 @@ The following arguments are required:
 * `from_port` - (Required, Editable, Integer) The start of the port range (or ICMP message type number if the `protocol` value is `icmp`).
 * `protocol` - (Required, Editable, String) The protocol to match.
     * _Constraints:_
-        * If using the `-1` value (semantically equivalent to `all`, which is not a valid value here), you must specify the `from_port` and `to_port` arguments values equal to `0`
-        * If the `protocol` value is not `icmp`, `tcp`, `udp`, or `-1`, then refer to the [protocol number](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml) for detailed information
+        * If the value is not `icmp`, `tcp` or `udp`, then the `from_port` and `to_port` values must be `0`
+        * If the `protocol` value is not `icmp`, `tcp`, `udp` or `-1`, then refer to the [protocol number][protocol-number] for detailed information
 * `to_port` - (Required, Editable, Integer) The end of the port range (or ICMP message code if the `protocol` value is `icmp`).
 
 The following arguments are optional:
@@ -111,8 +112,8 @@ The following arguments are optional:
 * `cidr_blocks` - (Optional, Editable, List of strings) The list of CIDR blocks.
 * `description` - (Optional, Editable, String) The description of this rule.
 * `ipv6_cidr_blocks` - (Optional, Editable, List of strings) The list of IPv6 CIDR blocks.
-* `security_groups` - (Optional, Editable, List of strings) The list of security group names or IDs.
-* `self` - (Optional, Editable, Boolean) Indicates whether the security group itself will be added as a source to this egress rule.
+* `security_groups` - (Optional, Editable, List of strings) The list of security group IDs.
+* `self` - (Optional, Editable, Boolean) Indicates whether the security group itself will be added as a source to this rule.
     * _Default value:_ `false`
 
 ## Attribute reference

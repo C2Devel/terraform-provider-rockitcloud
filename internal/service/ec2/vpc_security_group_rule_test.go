@@ -990,6 +990,57 @@ func TestAccVPCSecurityGroupRule_DescriptionAllPorts_nonZeroPorts(t *testing.T) 
 }
 
 // Reference: https://github.com/hashicorp/terraform-provider-aws/issues/6416
+func TestAccVPCSecurityGroupRule_protocolNumberNonZeroPorts(t *testing.T) {
+	var group ec2.SecurityGroup
+	rName := sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)
+	securityGroupResourceName := "aws_security_group.test"
+	resourceName := "aws_security_group_rule.test"
+
+	rule := ec2.IpPermission{
+		IpProtocol: aws.String("47"),
+		IpRanges: []*ec2.IpRange{
+			{CidrIp: aws.String("10.0.0.0/8")},
+		},
+	}
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:          func() { acctest.PreCheck(t) },
+		ErrorCheck:        acctest.ErrorCheck(t, ec2.EndpointsID),
+		ProviderFactories: acctest.ProviderFactories,
+		CheckDestroy:      testAccCheckSecurityGroupRuleDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccSecurityGroupRuleProtocolNumberNonZeroPortsConfig(rName, "description1"),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckSecurityGroupRuleExists(securityGroupResourceName, &group),
+					testAccCheckSecurityGroupRuleAttributes(resourceName, &group, &rule, "ingress"),
+					resource.TestCheckResourceAttr(resourceName, "description", "description1"),
+					resource.TestCheckResourceAttr(resourceName, "from_port", "10"),
+					resource.TestCheckResourceAttr(resourceName, "protocol", "47"),
+					resource.TestCheckResourceAttr(resourceName, "to_port", "20"),
+				),
+			},
+			{
+				ResourceName:      resourceName,
+				ImportState:       true,
+				ImportStateIdFunc: testAccSecurityGroupRuleImportStateIdFunc(resourceName),
+				ImportStateVerify: true,
+			},
+			{
+				Config: testAccSecurityGroupRuleProtocolNumberNonZeroPortsConfig(rName, "description2"),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckSecurityGroupRuleExists(securityGroupResourceName, &group),
+					testAccCheckSecurityGroupRuleAttributes(resourceName, &group, &rule, "ingress"),
+					resource.TestCheckResourceAttr(resourceName, "description", "description2"),
+					resource.TestCheckResourceAttr(resourceName, "from_port", "0"),
+					resource.TestCheckResourceAttr(resourceName, "protocol", "47"),
+					resource.TestCheckResourceAttr(resourceName, "to_port", "0"),
+				),
+			},
+		},
+	})
+}
+
 func TestAccVPCSecurityGroupRule_MultipleRuleSearching_allProtocolCrash(t *testing.T) {
 	var group ec2.SecurityGroup
 	rName := sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)
@@ -1288,7 +1339,7 @@ func testAccCheckSecurityGroupRuleAttributes(n string, group *ec2.SecurityGroup,
 			return fmt.Errorf("No IPPerms")
 		}
 
-		for _, r := range rules {
+		for _, r := range tfec2.MergeIPPermissions(rules) {
 			if p.ToPort != nil && r.ToPort != nil && *p.ToPort != *r.ToPort {
 				continue
 			}
@@ -2042,6 +2093,28 @@ resource "aws_security_group_rule" "test" {
   protocol          = -1
   security_group_id = aws_security_group.test.id
   to_port           = -1
+  type              = "ingress"
+}
+`, rName, description)
+}
+
+func testAccSecurityGroupRuleProtocolNumberNonZeroPortsConfig(rName, description string) string {
+	return fmt.Sprintf(`
+resource "aws_security_group" "test" {
+  name = %q
+
+  tags = {
+    Name = "tf-acc-test-ec2-security-group-rule"
+  }
+}
+
+resource "aws_security_group_rule" "test" {
+  cidr_blocks       = ["10.0.0.0/8"]
+  description       = %q
+  from_port         = 10
+  protocol          = "47"
+  security_group_id = aws_security_group.test.id
+  to_port           = 20
   type              = "ingress"
 }
 `, rName, description)

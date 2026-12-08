@@ -1764,6 +1764,21 @@ func TestAccVPCSecurityGroup_invalidCIDRBlock(t *testing.T) {
 	})
 }
 
+func TestAccVPCSecurityGroup_protocolNumberNonZeroPorts(t *testing.T) {
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:          func() { acctest.PreCheck(t) },
+		ErrorCheck:        acctest.ErrorCheck(t, ec2.EndpointsID),
+		ProviderFactories: acctest.ProviderFactories,
+		CheckDestroy:      testAccCheckSecurityGroupDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config:      testAccSecurityGroupProtocolNumberNonZeroPortsConfig(sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)),
+				ExpectError: regexp.MustCompile(`from_port \(10\) and to_port \(20\) must both be 0 for protocol "47"`),
+			},
+		},
+	})
+}
+
 func TestAccVPCSecurityGroup_tags(t *testing.T) {
 	var group ec2.SecurityGroup
 	resourceName := "aws_security_group.test"
@@ -3716,6 +3731,25 @@ resource "aws_security_group" "test" {
   }
 }
 `
+
+func testAccSecurityGroupProtocolNumberNonZeroPortsConfig(rName string) string {
+	return fmt.Sprintf(`
+resource "aws_security_group" "test" {
+  name = %[1]q
+
+  ingress {
+    from_port   = 10
+    to_port     = 20
+    protocol    = "47"
+    cidr_blocks = ["10.0.0.0/8"]
+  }
+
+  tags = {
+    Name = %[1]q
+  }
+}
+`, rName)
+}
 
 func testAccSecurityGroupConfig_ingressWithCIDRAndSGs_classic(rName string) string {
 	return acctest.ConfigCompose(
