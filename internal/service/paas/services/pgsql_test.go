@@ -58,3 +58,22 @@ func TestPostgreSQLUserRolesSchema(t *testing.T) {
 		}
 	}
 }
+
+func TestPostgreSQLDatabaseExtensionsSchema(t *testing.T) {
+	t.Parallel()
+	resourceDatabase := PostgreSQL.ResourceSchema().Elem.(*schema.Resource).Schema["database"].Elem.(*schema.Resource).Schema
+	for name, extensions := range map[string]*schema.Schema{
+		"aws_paas_service":        resourceDatabase["extensions"],
+		"aws_paas_pgsql_database": PostgreSQL.DatabaseParametersSchema()["extensions"],
+	} {
+		validate := extensions.Elem.(*schema.Schema).ValidateFunc
+		for _, extension := range []string{"pg_repack", "pg_squeeze", "pg_stat_statements", "pgcrypto"} {
+			if _, errs := validate(extension, "extensions"); len(errs) > 0 {
+				t.Errorf("%s: extension %q rejected: %v", name, extension, errs)
+			}
+		}
+		if _, errs := validate("pg_unknown", "extensions"); len(errs) == 0 {
+			t.Errorf("%s: unsupported extensions must be rejected", name)
+		}
+	}
+}
