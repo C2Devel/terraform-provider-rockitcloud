@@ -78,11 +78,22 @@ func (s service) ExpandServiceCreationParameters(tfMap map[string]interface{}) S
 }
 
 // HasDeferredParameters reports whether terraform representation of service parameters
-// contains parameter blocks, that can't be set on service creation.
+// contains parameter blocks or enabled values, that can't be set on service creation.
 func (s service) HasDeferredParameters(tfMap map[string]interface{}) bool {
 	for _, k := range s.deferredParameters {
-		if v, ok := tfMap[k].([]interface{}); ok && len(v) > 0 {
-			return true
+		switch v := tfMap[k].(type) {
+		case []interface{}:
+			if len(v) > 0 {
+				return true
+			}
+		case bool:
+			if v {
+				return true
+			}
+		case string:
+			if v != "" {
+				return true
+			}
 		}
 	}
 

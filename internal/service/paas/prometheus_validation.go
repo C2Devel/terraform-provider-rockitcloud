@@ -21,6 +21,9 @@ func validateServiceConfiguration(ctx context.Context, d *schema.ResourceDiff, m
 	if err := validateKafkaServiceConfiguration(ctx, d, meta); err != nil {
 		return err
 	}
+	if err := validateKafkaAuthenticationConfiguration(d); err != nil {
+		return err
+	}
 	if err := validateGitLabServiceConfiguration(d); err != nil {
 		return err
 	}

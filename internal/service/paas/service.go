@@ -725,6 +725,11 @@ func readService(ctx context.Context, d *schema.ResourceData, meta interface{}) 
 	if serviceDatabasesManagedExternally(d, serviceType) {
 		delete(parametersMap, "database")
 	}
+	if serviceType == services.ServiceTypeKafka {
+		if err := setKafkaSuperUserPassword(ctx, conn, d, id, parametersMap); err != nil {
+			return diag.Errorf("error reading PaaS Service (%s): %s", id, err)
+		}
+	}
 	parametersMap["class"] = service.ServiceClass
 	d.Set(serviceType, []map[string]interface{}{parametersMap})
 
@@ -1018,9 +1023,20 @@ func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta int
 		}
 	}
 
+	// The Kafka super user must exist before super_user is set in the service parameters.
+	if serviceType == services.ServiceTypeKafka {
+		if err := ensureKafkaSuperUser(ctx, conn, d, id); err != nil {
+			return diag.Errorf("error updating PaaS Service (%s): %s", id, err)
+		}
+	}
+
 	parametersMap := serviceParametersFromResourceData(d, serviceType)
 
-	if d.HasChange(serviceType) && (!d.IsNewResource() || manager.HasDeferredParameters(parametersMap)) {
+	// A Kafka super user password set for an existing user (for example, after import) is applied
+	// to the user above and is not a service parameter.
+	skipParameters := serviceType == services.ServiceTypeKafka && kafkaOnlySuperUserPasswordChanged(d)
+
+	if d.HasChange(serviceType) && !skipParameters && (!d.IsNewResource() || manager.HasDeferredParameters(parametersMap)) {
 		input := &paas.ModifyServiceParametersInput{
 			ServiceId: aws.String(id),
 		}
@@ -1065,6 +1081,12 @@ func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta int
 			if err != nil {
 				return diag.Errorf("error waiting for PaaS Service (%s) parameters to update: %s", id, err)
 			}
+		}
+	}
+
+	if serviceType == services.ServiceTypeKafka {
+		if err := deleteReplacedKafkaSuperUser(ctx, conn, d, id); err != nil {
+			return diag.Errorf("error updating PaaS Service (%s): %s", id, err)
 		}
 	}
 
