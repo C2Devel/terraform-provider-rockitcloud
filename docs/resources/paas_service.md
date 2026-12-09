@@ -22,6 +22,7 @@ description: |-
 [paas]: https://docs.k2.cloud/en/services/paas/index.html
 [pgsql-version]: https://docs.k2.cloud/en/api/paas/parameters/pgsql.html#version
 [kafka-version]: https://docs.k2.cloud/en/api/paas/parameters/kafka.html#version
+[paas-tls]: https://docs.k2.cloud/en/services/paas/index.html#tls
 [rabbitmq-version]: https://docs.k2.cloud/en/api/paas/parameters/rabbitmq.html#version
 [redis-version]: https://docs.k2.cloud/en/api/paas/parameters/redis.html#version
 [technical support]: https://support.k2int.ru/app/#/project/CS
@@ -627,6 +628,7 @@ resource "aws_paas_service" "kafka" {
 ```
 
 To create topics in this service, use the [aws_paas_kafka_topic](paas_kafka_topic.md) resource.
+To create users, use the [aws_paas_kafka_user](paas_kafka_user.md) resource. See also [Kafka authentication](#kafka-authentication).
 
 ### Prometheus service
 
@@ -1711,9 +1713,15 @@ To switch back without data loss:
 In addition to the common arguments for all services [described above](#argument-reference),
 the `kafka` block can contain the following arguments:
 
+* `authz` - (Optional, Editable) Indicates whether ACL authorization is enabled. Requires `sasl = true` and `super_user`
+  (the cloud also requires `mtls`, which is enabled by default with TLS).
+  Without ACLs, users other than `super_user` have no access to topics and consumer groups.
+  See [Kafka authentication](#kafka-authentication).
 * `class` - (Optional) The service class.
     * _Valid values:_ `message_broker`
     * _Default value:_ `message_broker`
+* `external` - (Optional, Editable) Indicates whether the client listener on port 9094 is enabled. Requires `tls = true`.
+  Without `sasl`, the listener uses SSL without authentication, with `sasl` — SASL_SSL.
 * `logging` - (Optional, Editable) The logging settings for the service. The structure of this block is [described below](#logging).
 * `monitoring` - (Optional, Editable) The monitoring settings for the service. The structure of this block is [described below](#monitoring).
 * `options` - (Optional, Editable) Map containing other Kafka parameters.
@@ -1722,8 +1730,31 @@ the `kafka` block can contain the following arguments:
 ~> **Note** If a parameter name includes a dot, it cannot be passed in the `options`.
 If you need to use such a parameter, contact [technical support].
 
+* `sasl` - (Optional, Editable) Indicates whether SASL authentication is enabled for the external listener. Requires `external = true`.
+* `sasl_mechanism` - (Optional, ForceNew) The SASL mechanism.
+    * _Valid values:_ `SCRAM-SHA-256`, `SCRAM-SHA-512`
+    * _Default value:_ `SCRAM-SHA-512` (set by the cloud)
+* `super_user` - (Optional, Editable) The name of the Kafka user that is the ACL administrator of the service
+  (the Kafka `super.users`). Must name an existing user of the service, unless `super_user_password` is set.
+* `super_user_password` - (Optional, Editable) The password of `super_user`. If set, the provider manages the super user itself:
+  it creates the user before setting `super_user`, so a new service can be created with `authz = true` in one apply.
+  The super user is deleted together with the service, and when `super_user` is changed to another name,
+  the previous super user is deleted. If not set, `super_user` must name a user created in another way,
+  for example, by [`aws_paas_kafka_user`](paas_kafka_user.md) in a previous apply. This argument is sensitive.
+    * _Constraints:_ The cloud does not change passwords of Kafka users and does not delete the super user,
+      so the password can be changed only together with `super_user`: the provider creates the new user,
+      sets `super_user` to it and deletes the previous one.
+* `tls` - (Optional) Indicates whether TLS is enabled for client and inter-broker traffic.
+  TLS can be enabled on an existing single-node service. For a service with `high_availability = true`, set it on creation:
+  the cloud does not enable TLS of an existing high availability service. Disabling TLS forces a new resource.
 * `version` - (Required) The version to install.
   The list of supported versions is available in the [user documentation][kafka-version].
+
+The `authz`, `external`, `sasl`, `sasl_mechanism`, `super_user` and `tls` arguments require the PaaS environment `paas_v4_4` or later.
+If an argument is not set, the provider keeps the value of the service. In addition, the following attribute is exported:
+
+* `mtls` - Indicates whether the internal listener on port 9092 requires client certificates. The cloud enables it
+  by default together with `tls`; ACL authorization requires it.
 
 ### Kafka options example
 
@@ -1738,6 +1769,51 @@ kafka {
   }
 }
 ```
+
+### Kafka authentication
+
+The following example creates a Kafka service with SASL/SCRAM authentication and ACL authorization in one apply.
+The provider creates the service, then the super user, and then enables authorization.
+Other users are managed by the [`aws_paas_kafka_user`](paas_kafka_user.md) resource.
+
+```terraform
+resource "random_password" "kafka_admin" {
+  length  = 32
+  special = false
+}
+
+resource "aws_paas_service" "kafka" {
+  # ...
+
+  kafka {
+    version = "3.7.0"
+
+    tls                 = true
+    external            = true
+    sasl                = true
+    authz               = true
+    super_user          = "svc_admin"
+    super_user_password = random_password.kafka_admin.result
+  }
+}
+```
+
+The dependencies between the arguments are checked when planning:
+
+* `external = true` requires `tls = true`;
+* `sasl = true` requires `external = true`;
+* `authz = true` requires `sasl = true` and `super_user`;
+* `tls` of a service with `high_availability = true` can be set only on creation;
+* when creating a service, `super_user` requires `super_user_password`, because the super user must exist before it is set.
+
+When TLS is enabled, the brokers accept client connections only over TLS. With SASL enabled, clients connect
+to the `Apache Kafka (SASL_SSL)` address of the service (see the `endpoints` attribute) using `SASL_SSL` and the
+user name and password. The client must trust the CA certificate of K2 Cloud PaaS (see the [user documentation][paas-tls]).
+
+~> **Note** Enabling or disabling `sasl` and `authz` restarts the brokers and closes the current client connections.
+All clients must switch to the new settings at the same time.
+
+-> **Note** The cloud does not manage ACLs. Grant access to the users with the Kafka Admin API on behalf of `super_user`.
 
 ## Prometheus argument reference
 
