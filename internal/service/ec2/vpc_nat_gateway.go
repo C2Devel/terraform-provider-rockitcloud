@@ -64,6 +64,10 @@ func ResourceNATGateway() *schema.Resource {
 				ValidateFunc: validation.StringInSlice([]string{ec2.ConnectivityTypePublic}, false),
 			},
 			"nat_gateway_addresses": natGatewayAddressesSchema(),
+			"route_table_id": {
+				Type:     schema.TypeString,
+				Computed: true,
+			},
 			"vpc_id": {
 				Type:     schema.TypeString,
 				Required: true,
@@ -192,6 +196,7 @@ func resourceNATGatewayRead(d *schema.ResourceData, meta interface{}) error {
 	d.Set("auto_provision_zones", ng.AutoProvisionZones)
 	d.Set("availability_mode", ng.AvailabilityMode)
 	d.Set("connectivity_type", ng.ConnectivityType)
+	d.Set("route_table_id", ng.RouteTableId)
 	d.Set("vpc_id", ng.VpcId)
 
 	if aws.StringValue(ng.AutoProvisionZones) == ec2.AutoProvisionZonesStateEnabled {
