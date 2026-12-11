@@ -18,6 +18,17 @@ A regional NAT gateway is a single NAT gateway that works across all availabilit
 ~> **Important** The VPC must have an attached internet gateway.
 It's recommended to specify it as an explicit dependency via `depends_on`.
 
+~> **Note** Each NAT gateway has its own route table, which is created and deleted together with the NAT gateway.
+You can add routes to this route table using the [`aws_route`](route.md) resource with the following constraints:
+
+* The local route of the VPC and the default route to the internet gateway cannot be changed or deleted.
+* A route can target only a network interface or a transit gateway.
+* A route to the CIDR block of the VPC or a part of it can target only a network interface.
+* A route outside the CIDR block of the VPC must lead to a private network (`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`).
+* The destination of a route cannot be equal to or within the CIDR block of a subnet.
+* The route table cannot be associated with subnets, set as the main route table or deleted.
+* Route propagation cannot be enabled for the route table.
+
 ## Example usage
 
 ### Basic example
@@ -79,6 +90,72 @@ resource "aws_route" "default_route" {
 }
 ```
 
+### Specific example: internet access for networks behind a transit gateway
+
+The following example provides internet access to the `192.168.0.0/16` network connected to the transit gateway, for example, an on-premises network connected via Direct Connect.
+Traffic from the transit gateway enters the VPC through the subnet of the transit gateway VPC attachment and is routed to the NAT gateway by the route table of this subnet.
+Return traffic is routed to the transit gateway by the route table of the NAT gateway.
+
+```terraform
+resource "aws_vpc" "vpc" {
+  cidr_block = "10.0.0.0/16"
+}
+
+resource "aws_internet_gateway" "igw" {
+  vpc_id = aws_vpc.vpc.id
+}
+
+resource "aws_subnet" "subnet" {
+  vpc_id            = aws_vpc.vpc.id
+  cidr_block        = "10.0.1.0/24"
+  availability_zone = "ru-msk-vol51"
+}
+
+resource "aws_nat_gateway" "example" {
+  vpc_id = aws_vpc.vpc.id
+
+  depends_on = [aws_internet_gateway.igw]
+}
+
+resource "aws_ec2_transit_gateway" "tgw" {}
+
+resource "aws_ec2_transit_gateway_vpc_attachment" "attachment" {
+  subnet_ids         = [aws_subnet.subnet.id]
+  transit_gateway_id = aws_ec2_transit_gateway.tgw.id
+  vpc_id             = aws_vpc.vpc.id
+
+  tags = {
+    Name = "tf-tgw-vpc-attachment"
+  }
+}
+
+resource "aws_ec2_transit_gateway_route" "default_route" {
+  destination_cidr_block         = "0.0.0.0/0"
+  transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.attachment.id
+  transit_gateway_route_table_id = aws_ec2_transit_gateway.tgw.association_default_route_table_id
+}
+
+resource "aws_route_table" "attachment" {
+  vpc_id = aws_vpc.vpc.id
+
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.example.id
+  }
+}
+
+resource "aws_route_table_association" "attachment" {
+  subnet_id      = aws_subnet.subnet.id
+  route_table_id = aws_route_table.attachment.id
+}
+
+resource "aws_route" "return_route" {
+  route_table_id         = aws_nat_gateway.example.route_table_id
+  destination_cidr_block = "192.168.0.0/16"
+  transit_gateway_id     = aws_ec2_transit_gateway_vpc_attachment.attachment.transit_gateway_id
+}
+```
+
 ## Argument reference
 
 The following arguments are required:
@@ -114,6 +191,7 @@ In addition to all arguments above, the following attributes are exported:
     * _Valid values:_ `disabled`, `enabled`
 * `id` - (String) The ID of the NAT gateway.
 * `nat_gateway_addresses` - ([Block](#nat_gateway_addresses)) The set of addresses of the NAT gateway.
+* `route_table_id` - (String) The ID of the route table of the NAT gateway.
 * `tags_all` - (Map of strings) Key-value pairs assigned to the resource, including any tags inherited from the [`default_tags` configuration block][default-tags] if used within a provider configuration.
 
 ### nat_gateway_addresses
