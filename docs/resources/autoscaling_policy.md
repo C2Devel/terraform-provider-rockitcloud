@@ -40,8 +40,8 @@ The following arguments are optional:
 * `min_adjustment_magnitude` - (Optional, Editable, Integer) The minimum value to scale by when `adjustment_type` is set to `PercentChangeInCapacity`.
     * _Constraints:_ At least 1
 * `policy_type` - (Optional, Editable, String) The policy type.
-    * _Default value:_ `SimpleScaling`
     * _Valid values:_ `SimpleScaling`
+    * _Default value:_ `SimpleScaling`
 * `scaling_adjustment` - (Optional, Editable, Integer) The amount by which the Auto Scaling group is scaled when the scaling policy is executed.
 
 ## Attribute reference
@@ -52,7 +52,7 @@ In addition to all arguments above, the following attributes are exported:
 
 * `adjustment_type` - (String) The adjustment type of the scaling policy.
 * `arn` - (String) The Amazon Resource Name (ARN) of the scaling policy.
-* `autoscaling_group_name` - (String) The name of the Auto Scaling group assigned to the scaling policy.
+* `autoscaling_group_name` - (String) The name of the Auto Scaling group to which the scaling policy is attached.
 * `id` - (String) The name of the scaling policy.
 * `name` - (String) The name of the scaling policy.
 * `policy_type` - (String) The type of the scaling policy.
@@ -71,7 +71,7 @@ Timeouts usage for Auto Scaling policies is not currently supported.
 
 ## Import
 
-The Auto Scaling policy can be imported using the `autoscaling_group_name` and `name` separated by `/`.
+Auto Scaling policies can be imported using the `autoscaling_group_name` and `name` separated by `/`, for example:
 
 ```
 $ terraform import aws_autoscaling_policy.test-policy asg-name/policy-name
