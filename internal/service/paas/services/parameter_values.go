@@ -78,6 +78,7 @@ func postgreSQLDatabaseExtensions() []string {
 		"ltree",
 		"moddatetime",
 		"pg_buffercache",
+		"pg_stat_statements",
 		"pg_trgm",
 		"pg_visibility",
 		"pgcrypto",
