@@ -531,10 +531,17 @@ The `user` block has the following structure:
 In addition to the common attributes for all services [described above](#attribute-reference),
 the following attributes are exported only for a Kafka service:
 
+* `authz` - Indicates whether ACL authorization is enabled.
 * `class` - The service class.
+* `external` - Indicates whether the external client listener is enabled.
 * `logging` - The logging settings for the service. The structure of this block is [described below](#logging).
 * `monitoring` - The monitoring settings for the service. The structure of this block is [described below](#monitoring).
+* `mtls` - Indicates whether the internal listener requires client certificates.
 * `options` - Other Kafka parameters.
+* `sasl` - Indicates whether SASL authentication is enabled for the external listener.
+* `sasl_mechanism` - The SASL mechanism.
+* `super_user` - The name of the Kafka user that is the ACL administrator of the service.
+* `tls` - Indicates whether TLS is enabled for client and inter-broker traffic.
 * `version` - The installed version.
 
 ## Prometheus Attribute Reference

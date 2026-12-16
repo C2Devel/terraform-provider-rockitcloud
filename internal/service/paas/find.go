@@ -53,10 +53,14 @@ func FindPostgreSQLUserByID(conn *paas.PaaS, serviceID, id string) (*paas.UserRe
 	return findPostgreSQLUserByID(context.Background(), conn, serviceID, id)
 }
 
-// findPostgreSQLUserByID checks that the user exists with ListUsers, because the
+func findPostgreSQLUserByID(ctx context.Context, conn *paas.PaaS, serviceID, id string) (*paas.UserResponse, error) {
+	return findServiceUserByID(ctx, conn, serviceID, id)
+}
+
+// findServiceUserByID checks that the user exists with ListUsers, because the
 // error code returned by DescribeUser for a missing user is not documented,
 // and then reads the user parameters with DescribeUser.
-func findPostgreSQLUserByID(ctx context.Context, conn *paas.PaaS, serviceID, id string) (*paas.UserResponse, error) {
+func findServiceUserByID(ctx context.Context, conn *paas.PaaS, serviceID, id string) (*paas.UserResponse, error) {
 	listInput := &paas.ListUsersInput{
 		ServiceId: aws.String(serviceID),
 	}

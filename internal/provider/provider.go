@@ -1650,6 +1650,7 @@ func Provider() *schema.Provider {
 			"aws_paas_service":                         paas.ResourceService(),
 
 			"aws_paas_kafka_topic": paas.ResourceKafkaTopic(),
+			"aws_paas_kafka_user":  paas.ResourceKafkaUser(),
 
 			"aws_s3_bucket": s3.ResourceBucket(),
 			// "aws_s3_bucket_accelerate_configuration":             s3.ResourceBucketAccelerateConfiguration(),

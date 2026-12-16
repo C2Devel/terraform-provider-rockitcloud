@@ -3,8 +3,11 @@ package paas
 import (
 	"context"
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/aws/aws-sdk-go/service/ec2"
+	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/paas/services"
 )
@@ -12,6 +15,15 @@ import (
 // kafkaMinDataVolumeSize is the minimum Kafka data volume size (GiB) accepted by K2 Cloud.
 // The platform lowered it from 64 to 8 GiB on 2026-05-27 (K2 Cloud changelog, May 2026, "Fixes").
 const kafkaMinDataVolumeSize = 8
+
+func kafkaSupportsSASL(environment string, parameters map[string]interface{}) bool {
+	var major, minor int
+	if _, err := fmt.Sscanf(environment, "paas_v%d_%d", &major, &minor); err == nil {
+		return major > 4 || major == 4 && minor >= 4
+	}
+	_, present := parameters["sasl"].(bool)
+	return present
+}
 
 type kafkaServiceConfig struct {
 	isKafka                             bool
@@ -166,6 +178,227 @@ func validateKafkaDataVolume(field, volumeType string, size int) error {
 	}
 	if size%increment != 0 {
 		return fmt.Errorf("kafka %s must be a multiple of %d GiB for volume type %s", field, increment, volumeType)
+	}
+	return nil
+}
+
+type kafkaAuthenticationConfig struct {
+	unknown           map[string]bool
+	isNewService      bool
+	enablingTLSOnHA   bool
+	tls               bool
+	external          bool
+	sasl              bool
+	authz             bool
+	superUser         string
+	superUserPassword bool
+}
+
+// validateKafkaAuthenticationConfiguration enforces the dependencies between the Kafka
+// authentication parameters that the cloud checks in CreateService and PatchServiceParameters
+// (paas_v4_4), and forces replacement when TLS is disabled: the cloud does not disable TLS
+// on an existing service. TLS can be enabled on an existing single-node service only.
+func validateKafkaAuthenticationConfiguration(d *schema.ResourceDiff, resource *schema.Resource) error {
+	if _, ok := d.GetOk(services.Kafka.ServiceType()); !ok {
+		return nil
+	}
+
+	// A pending cleanup or rollback can require an update even when the
+	// configured administrator is already active. Recompute the service
+	// status after the retry without clearing ownership in the plan.
+	retrySwitch := d.Get(kafkaRotationPendingKey) == true &&
+		(d.Get("status") == ServiceStatusError || d.Get(kafkaFirstAdminPendingKey) == true)
+	if d.Id() != "" && (retrySwitch || d.Get(kafkaPendingDeleteIDKey) != "") {
+		if err := d.SetNewComputed("status"); err != nil {
+			return err
+		}
+	}
+
+	// Mark dynamic replacements before checking dependencies. An unknown
+	// password or administrator must not hide a known TLS downgrade.
+	const tlsKey = kafkaBlockPrefix + "tls"
+	disableTLS := false
+	if d.Id() != "" && d.NewValueKnown(tlsKey) && d.HasChange(tlsKey) {
+		oldTLS, newTLS := d.GetChange(tlsKey)
+		disableTLS = oldTLS == true && newTLS == false
+		if disableTLS {
+			if err := d.ForceNew(tlsKey); err != nil {
+				return err
+			}
+		}
+	}
+	replacing := d.Id() != "" && (disableTLS || kafkaServiceRequiresReplacement(d, resource))
+	// Legacy diffs have no raw configuration to distinguish omitted values
+	// from prior state. The SDK validates the replacement again without state.
+	if replacing && d.GetRawConfig().IsNull() {
+		return nil
+	}
+	config := kafkaAuthenticationConfig{
+		isNewService: d.Id() == "" || replacing,
+		unknown:      make(map[string]bool),
+	}
+	if !config.isNewService && d.NewValueKnown(tlsKey) && d.HasChange(tlsKey) {
+		highAvailability, _ := d.Get("high_availability").(bool)
+		o, n := d.GetChange(tlsKey)
+		config.enablingTLSOnHA = highAvailability && !o.(bool) && n.(bool)
+	}
+	// The first replacement diff can inherit Optional+Computed settings
+	// from the old cluster. Validate only the configured values on create.
+	value := func(key string) interface{} {
+		// Defer only dependencies that use an explicitly unknown value.
+		if !d.NewValueKnown(kafkaBlockPrefix+key) && !kafkaParameterUnsetInConfig(d, key) {
+			config.unknown[key] = true
+			return nil
+		}
+		if replacing && kafkaParameterUnsetInConfig(d, key) {
+			return nil
+		}
+		return d.Get(kafkaBlockPrefix + key)
+	}
+	config.tls, _ = value("tls").(bool)
+	config.external, _ = value("external").(bool)
+	config.sasl, _ = value("sasl").(bool)
+	config.authz, _ = value("authz").(bool)
+	config.superUser, _ = value("super_user").(string)
+	// Only the presence of the password matters, and a generated password is unknown in the plan.
+	passwordKnown := d.NewValueKnown(kafkaSuperUserPasswordKey)
+	if password, _ := d.Get(kafkaSuperUserPasswordKey).(string); password != "" || !passwordKnown {
+		config.superUserPassword = true
+	}
+
+	if err := validateKafkaAuthenticationConfig(config); err != nil {
+		return err
+	}
+
+	// On first enabling TLS, the cloud defaults mTLS to true.
+	if config.authz && !config.isNewService && !config.unknown["tls"] && !d.HasChange(tlsKey) {
+		if mtls, ok := d.GetOkExists(kafkaBlockPrefix + "mtls"); ok && mtls == false {
+			return fmt.Errorf("kafka authz = true requires mtls = true")
+		}
+	}
+
+	// The cloud does not change passwords of Kafka users and does not delete the super user,
+	// so the password of the managed super user is changed together with its name.
+	// Removing the argument only stops credential verification.
+	// A deferred password may resolve to the current value at apply.
+	if passwordKnown && config.superUserPassword && !config.isNewService && !config.unknown["super_user"] &&
+		d.HasChange(kafkaSuperUserPasswordKey) && !d.HasChange(kafkaSuperUserKey) {
+		if o, _ := d.GetChange(kafkaSuperUserPasswordKey); o.(string) != "" {
+			return fmt.Errorf(
+				"kafka super_user_password cannot be changed for the existing super user, because the cloud does not change " +
+					"passwords of Kafka users: to rotate the password, set super_user to a new user name together with the new password, " +
+					"and the provider creates the new user, switches super_user to it and deletes the previous one",
+			)
+		}
+	}
+
+	return nil
+}
+
+// CustomizeDiff runs before the SDK clears the old ID for a replacement.
+// Check the changed attributes against the service schema, including nested
+// ForceNew fields such as kafka.0.sasl_mechanism.
+func kafkaServiceRequiresReplacement(d *schema.ResourceDiff, root *schema.Resource) bool {
+	for _, key := range d.GetChangedKeysPrefix("") {
+		known := d.NewValueKnown(key)
+		if known && !d.HasChange(key) {
+			continue
+		}
+		path := key
+		resource := root
+		for resource != nil {
+			field, rest, _ := strings.Cut(key, ".")
+			attr := resource.Schema[field]
+			if attr == nil {
+				break
+			}
+			// ForceNew on the service block applies to its presence, not
+			// to updates of fields such as kafka.0.tls inside that block.
+			resource, _ = attr.Elem.(*schema.Resource)
+			if resource == nil || rest == "#" {
+				// Optional+Computed fields can be unknown even when omitted.
+				if attr.ForceNew && (known || !attr.Computed || kafkaConfigHasValue(d.GetRawConfig(), path)) {
+					return true
+				}
+				break
+			}
+			_, key, _ = strings.Cut(rest, ".")
+		}
+	}
+	return false
+}
+
+func kafkaParameterUnsetInConfig(d *schema.ResourceDiff, key string) bool {
+	return !kafkaConfigHasValue(d.GetRawConfig(), kafkaBlockPrefix+key)
+}
+
+// Follow SDK attribute paths through the raw configuration. An expression
+// whose value is unknown until apply is present, unlike an omitted (null) field.
+func kafkaConfigHasValue(value cty.Value, path string) bool {
+	for _, part := range strings.Split(path, ".") {
+		if value.IsNull() {
+			return false
+		}
+		if !value.IsKnown() {
+			// An entirely unknown set does not establish a cardinality
+			// change. A known set with unknown elements does.
+			return !(part == "#" && value.Type().IsSetType())
+		}
+		switch typ := value.Type(); {
+		case typ.IsObjectType() && typ.HasAttribute(part):
+			value = value.GetAttr(part)
+		case typ.IsSetType():
+			return part == "#"
+		case typ.IsListType() || typ.IsTupleType():
+			if part == "#" {
+				return true
+			}
+			i, err := strconv.Atoi(part)
+			if err != nil || i < 0 || i >= value.LengthInt() {
+				return false
+			}
+			value = value.Index(cty.NumberIntVal(int64(i)))
+		default:
+			return false
+		}
+	}
+	return !value.IsNull()
+}
+
+func validateKafkaAuthenticationConfig(config kafkaAuthenticationConfig) error {
+	if config.external && !config.tls && !config.unknown["tls"] {
+		return fmt.Errorf("kafka external = true requires tls = true")
+	}
+	if config.sasl && !config.external && !config.unknown["external"] {
+		return fmt.Errorf("kafka sasl = true requires external = true")
+	}
+	if config.enablingTLSOnHA {
+		return fmt.Errorf("kafka tls cannot be enabled on an existing service with high_availability = true: " +
+			"the cloud enables TLS of a high availability service only on creation")
+	}
+	// The cloud also requires mtls = true, which is its default value when TLS is enabled.
+	if config.authz && !config.sasl && !config.unknown["sasl"] {
+		return fmt.Errorf("kafka authz = true requires sasl = true")
+	}
+	// A computed intermediate flag cannot satisfy contradictory endpoints
+	// of the authz -> sasl -> external -> tls dependency chain.
+	if config.authz && !config.external && !config.unknown["external"] {
+		return fmt.Errorf("kafka authz = true requires external = true")
+	}
+	if (config.sasl || config.authz) && !config.tls && !config.unknown["tls"] {
+		return fmt.Errorf("kafka sasl or authz enabled requires tls = true")
+	}
+	if config.authz && config.superUser == "" && !config.unknown["super_user"] {
+		return fmt.Errorf("kafka authz = true requires super_user")
+	}
+	if config.superUserPassword && config.superUser == "" && !config.unknown["super_user"] {
+		return fmt.Errorf("kafka super_user_password requires super_user")
+	}
+	if config.isNewService && (config.authz || config.superUser != "") && !config.superUserPassword {
+		return fmt.Errorf(
+			"kafka super_user must name an existing Kafka user: when creating a service, " +
+				"set super_user_password so that the provider creates the super user",
+		)
 	}
 	return nil
 }
