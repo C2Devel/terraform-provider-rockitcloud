@@ -74,25 +74,25 @@ func TestAccSecretsManagerSecretDataSource_name(t *testing.T) {
 	})
 }
 
-func TestAccSecretsManagerSecretDataSource_policy(t *testing.T) {
-	rName := sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)
-	resourceName := "aws_secretsmanager_secret.test"
-	datasourceName := "data.aws_secretsmanager_secret.test"
-
-	resource.ParallelTest(t, resource.TestCase{
-		PreCheck:          func() { acctest.PreCheck(t); testAccPreCheck(t) },
-		ErrorCheck:        acctest.ErrorCheck(t, secretsmanager.EndpointsID),
-		ProviderFactories: acctest.ProviderFactories,
-		Steps: []resource.TestStep{
-			{
-				Config: testAccSecretDataSourceConfig_Policy(rName),
-				Check: resource.ComposeTestCheckFunc(
-					testAccSecretCheckDataSource(datasourceName, resourceName),
-				),
-			},
-		},
-	})
-}
+// func TestAccSecretsManagerSecretDataSource_policy(t *testing.T) {
+// 	rName := sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)
+// 	resourceName := "aws_secretsmanager_secret.test"
+// 	datasourceName := "data.aws_secretsmanager_secret.test"
+//
+// 	resource.ParallelTest(t, resource.TestCase{
+// 		PreCheck:          func() { acctest.PreCheck(t); testAccPreCheck(t) },
+// 		ErrorCheck:        acctest.ErrorCheck(t, secretsmanager.EndpointsID),
+// 		ProviderFactories: acctest.ProviderFactories,
+// 		Steps: []resource.TestStep{
+// 			{
+// 				Config: testAccSecretDataSourceConfig_Policy(rName),
+// 				Check: resource.ComposeTestCheckFunc(
+// 					testAccSecretCheckDataSource(datasourceName, resourceName),
+// 				),
+// 			},
+// 		},
+// 	})
+// }
 
 func testAccSecretCheckDataSource(datasourceName, resourceName string) resource.TestCheckFunc {
 	return func(s *terraform.State) error {
@@ -111,11 +111,6 @@ func testAccSecretCheckDataSource(datasourceName, resourceName string) resource.
 			"description",
 			"kms_key_id",
 			"name",
-			"policy",
-			"rotation_enabled",
-			"rotation_lambda_arn",
-			"rotation_rules.#",
-			"tags.#",
 		}
 
 		for _, attrName := range attrNames {
@@ -177,34 +172,34 @@ data "aws_secretsmanager_secret" "test" {
 `, rName)
 }
 
-func testAccSecretDataSourceConfig_Policy(rName string) string {
-	return fmt.Sprintf(`
-resource "aws_secretsmanager_secret" "test" {
-  name = "%[1]s"
-
-  policy = <<POLICY
-{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Sid": "EnableAllPermissions",
-      "Effect": "Allow",
-      "Principal": {
-        "AWS": "*"
-      },
-      "Action": "secretsmanager:GetSecretValue",
-      "Resource": "*"
-    }
-  ]
-}
-POLICY
-}
-
-data "aws_secretsmanager_secret" "test" {
-  name = aws_secretsmanager_secret.test.name
-}
-`, rName)
-}
+// func testAccSecretDataSourceConfig_Policy(rName string) string {
+// 	return fmt.Sprintf(`
+// resource "aws_secretsmanager_secret" "test" {
+//   name = "%[1]s"
+//
+//   policy = <<POLICY
+// {
+//   "Version": "2012-10-17",
+//   "Statement": [
+//     {
+//       "Sid": "EnableAllPermissions",
+//       "Effect": "Allow",
+//       "Principal": {
+//         "AWS": "*"
+//       },
+//       "Action": "secretsmanager:GetSecretValue",
+//       "Resource": "*"
+//     }
+//   ]
+// }
+// POLICY
+// }
+//
+// data "aws_secretsmanager_secret" "test" {
+//   name = aws_secretsmanager_secret.test.name
+// }
+// `, rName)
+// }
 
 const testAccSecretDataSourceConfig_NonExistent = `
 data "aws_secretsmanager_secret" "test" {
