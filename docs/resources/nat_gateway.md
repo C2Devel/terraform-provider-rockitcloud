@@ -19,6 +19,7 @@ A regional NAT gateway is a single NAT gateway that works across all availabilit
 It's recommended to specify it as an explicit dependency via `depends_on`.
 
 ~> **Note** Each NAT gateway has its own route table, which is created and deleted together with the NAT gateway.
+
 You can add routes to this route table using the [`aws_route`](route.md) resource with the following constraints:
 
 * The local route of the VPC and the default route to the internet gateway cannot be changed or deleted.
