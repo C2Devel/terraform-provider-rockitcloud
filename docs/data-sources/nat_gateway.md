@@ -69,6 +69,7 @@ In addition to all arguments above, the following attributes are exported:
 * `connectivity_type` - (String) The connectivity type of the NAT gateway.
     * _Valid values:_ `public`
 * `nat_gateway_addresses` - ([Block](#nat_gateway_addresses)) The set of addresses of the NAT gateway.
+* `route_table_id` - (String) The ID of the route table of the NAT gateway.
 
 ### nat_gateway_addresses
 

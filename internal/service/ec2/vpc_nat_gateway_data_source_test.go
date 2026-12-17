@@ -28,6 +28,7 @@ func TestAccVPCNATGatewayDataSource_basic(t *testing.T) {
 					resource.TestCheckResourceAttrPair(dataSourceNameById, "availability_mode", resourceName, "availability_mode"),
 					resource.TestCheckResourceAttrPair(dataSourceNameById, "connectivity_type", resourceName, "connectivity_type"),
 					resource.TestCheckResourceAttrPair(dataSourceNameById, "id", resourceName, "id"),
+					resource.TestCheckResourceAttrPair(dataSourceNameById, "route_table_id", resourceName, "route_table_id"),
 					resource.TestCheckResourceAttrPair(dataSourceNameByVpcId, "vpc_id", resourceName, "vpc_id"),
 					resource.TestCheckResourceAttrPair(dataSourceNameByVpcId, "id", resourceName, "id"),
 					resource.TestCheckResourceAttrPair(dataSourceNameByTags, "tags.Name", resourceName, "tags.Name"),

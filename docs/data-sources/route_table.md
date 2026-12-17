@@ -70,6 +70,8 @@ In addition to all arguments above, the following attributes are exported:
 
 #### associations
 
+* `gateway_id` - (String) The ID of the NAT gateway the route table is associated with.
+  Only set for the route table of a NAT gateway.
 * `main` - (Boolean) Indicates whether the route table is the main route table for the VPC.
 * `route_table_association_id` - (String) The ID of the route table association.
 * `route_table_id` - (String) The ID of the route table.
@@ -90,4 +92,4 @@ In addition to all arguments above, the following attributes are exported:
 
 The following attributes are not currently supported:
 
-`associations.gateway_id`, `gateway_id`, `owner_id`, `routes.carrier_gateway_id`, `routes.core_network_arn`, `routes.destination_prefix_list_id`, `routes.egress_only_gateway_id`, `routes.ipv6_cidr_block`, `routes.local_gateway_id`, `routes.vpc_endpoint_id`, `routes.vpc_peering_connection_id`.
+`gateway_id`, `owner_id`, `routes.carrier_gateway_id`, `routes.core_network_arn`, `routes.destination_prefix_list_id`, `routes.egress_only_gateway_id`, `routes.ipv6_cidr_block`, `routes.local_gateway_id`, `routes.vpc_endpoint_id`, `routes.vpc_peering_connection_id`.
