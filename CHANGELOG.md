@@ -1,3 +1,16 @@
+## Unreleased
+
+FEATURES:
+
+* **New Resource:** `aws_kms_key`
+* **New Resource:** `aws_kms_alias`
+* **New Data Source:** `aws_kms_key`
+* **New Data Source:** `aws_kms_alias`
+
+ENHANCEMENTS:
+
+* provider: support `KMS_URL` environment variable
+
 ## 25.1.1
 
 FEATURES:
