@@ -23,6 +23,7 @@ import (
 	"github.com/hashicorp/terraform-provider-aws/internal/service/eks"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/elbv2"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/iam"
+	"github.com/hashicorp/terraform-provider-aws/internal/service/kms"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/paas"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/route53"
 	"github.com/hashicorp/terraform-provider-aws/internal/service/s3"
@@ -559,9 +560,12 @@ func Provider() *schema.Provider {
 			// "aws_kinesis_stream":          kinesis.DataSourceStream(),
 			// "aws_kinesis_stream_consumer": kinesis.DataSourceStreamConsumer(),
 			//
-			// "aws_kms_alias":      kms.DataSourceAlias(),
+			"aws_kms_alias": kms.DataSourceAlias(),
+			"aws_kms_key":   kms.DataSourceKey(),
+			//
+			// KMS operations not supported by Rockit Cloud:
+			//
 			// "aws_kms_ciphertext": kms.DataSourceCiphertext(),
-			// "aws_kms_key":        kms.DataSourceKey(),
 			// "aws_kms_public_key": kms.DataSourcePublicKey(),
 			// "aws_kms_secret":     kms.DataSourceSecret(),
 			// "aws_kms_secrets":    kms.DataSourceSecrets(),
@@ -1411,11 +1415,14 @@ func Provider() *schema.Provider {
 			//
 			// "aws_kinesis_video_stream": kinesisvideo.ResourceStream(),
 			//
-			// "aws_kms_alias":                kms.ResourceAlias(),
+			"aws_kms_alias": kms.ResourceAlias(),
+			"aws_kms_key":   kms.ResourceKey(),
+			//
+			// KMS resources not supported by Rockit Cloud:
+			//
 			// "aws_kms_ciphertext":           kms.ResourceCiphertext(),
 			// "aws_kms_external_key":         kms.ResourceExternalKey(),
 			// "aws_kms_grant":                kms.ResourceGrant(),
-			// "aws_kms_key":                  kms.ResourceKey(),
 			// "aws_kms_replica_external_key": kms.ResourceReplicaExternalKey(),
 			// "aws_kms_replica_key":          kms.ResourceReplicaKey(),
 			//
