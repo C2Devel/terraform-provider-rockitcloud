@@ -1,9 +1,9 @@
 ---
 subcategory: "KMS (Key Management)"
 layout: "aws"
-page_title: "AWS: aws_kms_alias"
+page_title: "aws_kms_alias"
 description: |-
-  Get information on a AWS Key Management Service (KMS) Alias
+  Get information on a KMS Alias
 ---
 
 # Data Source: aws_kms_alias
@@ -15,8 +15,8 @@ without having to hard code the ARN as input.
 ## Example Usage
 
 ```terraform
-data "aws_kms_alias" "s3" {
-  name = "alias/aws/s3"
+data "aws_kms_alias" "a" {
+  name = "alias/my-key"
 }
 ```
 

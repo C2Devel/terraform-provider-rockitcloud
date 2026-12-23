@@ -1,16 +1,14 @@
 ---
 subcategory: "KMS (Key Management)"
 layout: "aws"
-page_title: "AWS: aws_kms_alias"
+page_title: "aws_kms_alias"
 description: |-
   Provides a display name for a customer master key.
 ---
 
 # Resource: aws_kms_alias
 
-Provides an alias for a KMS customer master key. AWS Console enforces 1-to-1 mapping between aliases & keys,
-but API (hence Terraform too) allows you to create as many aliases as
-the [account limits](http://docs.aws.amazon.com/kms/latest/developerguide/limits.html) allow you.
+Provides an alias for a KMS customer master key.
 
 ## Example Usage
 
@@ -27,10 +25,10 @@ resource "aws_kms_alias" "a" {
 
 The following arguments are supported:
 
-
-* `name` - (Optional) The display name of the alias. The name must start with the word "alias" followed by a forward slash (alias/)
+* `name` - (Optional) The display name of the alias. The name must start with the word "alias" followed by a forward slash (alias/).
+The names beginning with `alias/aws/` and `alias/cloud/` are reserved for the cloud managed keys.
 * `name_prefix` - (Optional) Creates an unique alias beginning with the specified prefix.
-The name must start with the word "alias" followed by a forward slash (alias/).  Conflicts with `name`.
+The name must start with the word "alias" followed by a forward slash (alias/). Conflicts with `name`.
 * `target_key_id` - (Required) Identifier for the key for which the alias is for, can be either an ARN or key_id.
 
 ## Attributes Reference

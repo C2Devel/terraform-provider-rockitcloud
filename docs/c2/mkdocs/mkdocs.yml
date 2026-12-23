@@ -106,6 +106,13 @@ nav:
       - aws_iam_project: d/iam_project.md
       - aws_iam_user: d/iam_user.md
       - aws_iam_users: d/iam_users.md
+  - KMS (Key Management):
+    - Resources:
+      - aws_kms_alias: r/kms_alias.md
+      - aws_kms_key: r/kms_key.md
+    - Data Sources:
+      - aws_kms_alias: d/kms_alias.md
+      - aws_kms_key: d/kms_key.md
   - PaaS:
     - Resources:
       - aws_paas_backup: r/paas_backup.md
