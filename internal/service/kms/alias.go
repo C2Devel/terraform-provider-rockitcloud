@@ -73,13 +73,12 @@ func resourceAliasCreate(d *schema.ResourceData, meta interface{}) error {
 
 	input := &kms.CreateAliasInput{
 		AliasName:   aws.String(name),
-		TargetKeyId: aws.String(d.Get("target_key_id").(string)),
+		TargetKeyId: aws.String(KeyIDFromARNOrAliasName(d.Get("target_key_id").(string))),
 	}
 
-	// KMS is eventually consistent.
 	log.Printf("[DEBUG] Creating KMS Alias: %s", input)
 
-	_, err := tfresource.RetryWhenAWSErrCodeEquals(KeyRotationUpdatedTimeout, func() (interface{}, error) {
+	_, err := tfresource.RetryWhenAWSErrCodeEquals(PropagationTimeout, func() (interface{}, error) {
 		return conn.CreateAlias(input)
 	}, kms.ErrCodeNotFoundException)
 
@@ -93,10 +92,13 @@ func resourceAliasCreate(d *schema.ResourceData, meta interface{}) error {
 }
 
 func resourceAliasRead(d *schema.ResourceData, meta interface{}) error {
-	conn := meta.(*conns.AWSClient).KMSConn
+	client := meta.(*conns.AWSClient)
+	conn := client.KMSConn
+
+	name := AliasNameFromARNOrName(d.Id())
 
 	outputRaw, err := tfresource.RetryWhenNewResourceNotFound(PropagationTimeout, func() (interface{}, error) {
-		return FindAliasByName(conn, d.Id())
+		return FindAliasByName(conn, name)
 	}, d.IsNewResource())
 
 	if !d.IsNewResource() && tfresource.NotFound(err) {
@@ -110,18 +112,14 @@ func resourceAliasRead(d *schema.ResourceData, meta interface{}) error {
 	}
 
 	alias := outputRaw.(*kms.AliasListEntry)
-	aliasARN := aws.StringValue(alias.AliasArn)
-	targetKeyID := aws.StringValue(alias.TargetKeyId)
-	targetKeyARN, err := AliasARNToKeyARN(aliasARN, targetKeyID)
+	aliasName := aws.StringValue(alias.AliasName)
+	targetKeyID := KeyIDFromARNOrAliasName(aws.StringValue(alias.TargetKeyId))
 
-	if err != nil {
-		return err
-	}
-
-	d.Set("arn", aliasARN)
-	d.Set("name", alias.AliasName)
-	d.Set("name_prefix", create.NamePrefixFromName(aws.StringValue(alias.AliasName)))
-	d.Set("target_key_arn", targetKeyARN)
+	d.SetId(aliasName)
+	d.Set("arn", AliasARN(client.Partition, client.Region, client.AccountID, aliasName))
+	d.Set("name", aliasName)
+	d.Set("name_prefix", create.NamePrefixFromName(aliasName))
+	d.Set("target_key_arn", KeyARN(client.Partition, client.Region, client.AccountID, targetKeyID))
 	d.Set("target_key_id", targetKeyID)
 
 	return nil
@@ -132,8 +130,8 @@ func resourceAliasUpdate(d *schema.ResourceData, meta interface{}) error {
 
 	if d.HasChange("target_key_id") {
 		input := &kms.UpdateAliasInput{
-			AliasName:   aws.String(d.Id()),
-			TargetKeyId: aws.String(d.Get("target_key_id").(string)),
+			AliasName:   aws.String(AliasNameFromARNOrName(d.Id())),
+			TargetKeyId: aws.String(KeyIDFromARNOrAliasName(d.Get("target_key_id").(string))),
 		}
 
 		log.Printf("[DEBUG] Updating KMS Alias: %s", input)
@@ -152,7 +150,7 @@ func resourceAliasDelete(d *schema.ResourceData, meta interface{}) error {
 
 	log.Printf("[DEBUG] Deleting KMS Alias: (%s)", d.Id())
 	_, err := conn.DeleteAlias(&kms.DeleteAliasInput{
-		AliasName: aws.String(d.Id()),
+		AliasName: aws.String(AliasNameFromARNOrName(d.Id())),
 	})
 
 	if tfawserr.ErrCodeEquals(err, kms.ErrCodeNotFoundException) {

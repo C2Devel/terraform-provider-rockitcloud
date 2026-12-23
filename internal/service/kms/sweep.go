@@ -38,8 +38,8 @@ func sweepKeys(region string) error {
 				log.Printf("Error: Failed to describe key %q: %s", kKeyId, err)
 				return false
 			}
-			if aws.StringValue(kOut.KeyMetadata.KeyManager) == kms.KeyManagerTypeAws {
-				// Skip (default) keys which are managed by AWS
+			if aws.StringValue(kOut.KeyMetadata.KeyManager) != kms.KeyManagerTypeCustomer {
+				// Skip keys which are managed by the cloud
 				continue
 			}
 			if aws.StringValue(kOut.KeyMetadata.KeyState) == kms.KeyStatePendingDeletion {
@@ -51,7 +51,7 @@ func sweepKeys(region string) error {
 			d := r.Data(nil)
 			d.SetId(kKeyId)
 			d.Set("key_id", kKeyId)
-			d.Set("deletion_window_in_days", "7")
+			d.Set("deletion_window_in_days", 7)
 			err = r.Delete(d, client)
 			if err != nil {
 				log.Printf("Error: Failed to schedule key %q for deletion: %s", kKeyId, err)

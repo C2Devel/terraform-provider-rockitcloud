@@ -92,6 +92,14 @@ func TestValidNameForResource(t *testing.T) {
 			ErrCount: 1,
 		},
 		{
+			Value:    "alias/cloud/s3",
+			ErrCount: 1,
+		},
+		{
+			Value:    "alias/cloud-service-test",
+			ErrCount: 0,
+		},
+		{
 			Value:    "alias/Service:Test",
 			ErrCount: 1,
 		},

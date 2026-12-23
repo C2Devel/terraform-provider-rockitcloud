@@ -34,38 +34,32 @@ func DataSourceAlias() *schema.Resource {
 }
 
 func dataSourceAliasRead(d *schema.ResourceData, meta interface{}) error {
-	conn := meta.(*conns.AWSClient).KMSConn
+	client := meta.(*conns.AWSClient)
+	conn := client.KMSConn
 
-	target := d.Get("name").(string)
+	name := AliasNameFromARNOrName(d.Get("name").(string))
 
-	alias, err := FindAliasByName(conn, target)
-
-	if err != nil {
-		return fmt.Errorf("error reading KMS Alias (%s): %w", target, err)
+	if _, err := FindAliasByName(conn, name); err != nil {
+		return fmt.Errorf("error reading KMS Alias (%s): %w", name, err)
 	}
 
-	d.SetId(aws.StringValue(alias.AliasArn))
-	d.Set("arn", alias.AliasArn)
+	aliasARN := AliasARN(client.Partition, client.Region, client.AccountID, name)
 
-	// ListAliases can return an alias for an AWS service key (e.g.
-	// alias/aws/rds) without a TargetKeyId if the alias has not yet been
-	// used for the first time. In that situation, calling DescribeKey will
-	// associate an actual key with the alias, and the next call to
-	// ListAliases will have a TargetKeyId for the alias.
-	//
-	// For a simpler codepath, we always call DescribeKey with the alias
-	// name to get the target key's ARN and Id direct from AWS.
-	//
-	// https://docs.aws.amazon.com/kms/latest/APIReference/API_ListAliases.html
+	d.SetId(aliasARN)
+	d.Set("arn", aliasARN)
 
-	keyMetadata, err := FindKeyByID(conn, target)
+	// The KMS API resolves aliases in DescribeKey, so the target key is described by the alias name
+	// to get the key metadata even if the alias is not returned with a target key.
+	keyMetadata, err := FindKeyByID(conn, name)
 
 	if err != nil {
-		return fmt.Errorf("error reading KMS Key (%s): %w", target, err)
+		return fmt.Errorf("error reading KMS Key (%s): %w", name, err)
 	}
 
-	d.Set("target_key_arn", keyMetadata.Arn)
-	d.Set("target_key_id", keyMetadata.KeyId)
+	targetKeyID := aws.StringValue(keyMetadata.KeyId)
+
+	d.Set("target_key_arn", KeyARN(client.Partition, client.Region, client.AccountID, targetKeyID))
+	d.Set("target_key_id", targetKeyID)
 
 	return nil
 }

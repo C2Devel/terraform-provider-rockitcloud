@@ -3,6 +3,7 @@ package kms
 import (
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/service/kms"
@@ -14,7 +15,6 @@ import (
 	"github.com/hashicorp/terraform-provider-aws/internal/conns"
 	tftags "github.com/hashicorp/terraform-provider-aws/internal/tags"
 	"github.com/hashicorp/terraform-provider-aws/internal/tfresource"
-	"github.com/hashicorp/terraform-provider-aws/internal/verify"
 )
 
 func ResourceKey() *schema.Resource {
@@ -28,24 +28,17 @@ func ResourceKey() *schema.Resource {
 			State: schema.ImportStatePassthrough,
 		},
 
-		CustomizeDiff: verify.SetTagsDiff,
-
 		Schema: map[string]*schema.Schema{
 			"arn": {
 				Type:     schema.TypeString,
 				Computed: true,
-			},
-			"bypass_policy_lockout_safety_check": {
-				Type:     schema.TypeBool,
-				Optional: true,
-				Default:  false,
 			},
 			"customer_master_key_spec": {
 				Type:         schema.TypeString,
 				Optional:     true,
 				ForceNew:     true,
 				Default:      kms.CustomerMasterKeySpecSymmetricDefault,
-				ValidateFunc: validation.StringInSlice(kms.CustomerMasterKeySpec_Values(), false),
+				ValidateFunc: validation.StringInSlice([]string{kms.CustomerMasterKeySpecSymmetricDefault}, false),
 			},
 			"deletion_window_in_days": {
 				Type:         schema.TypeInt,
@@ -72,97 +65,47 @@ func ResourceKey() *schema.Resource {
 				Type:     schema.TypeString,
 				Computed: true,
 			},
-			"key_usage": {
-				Type:         schema.TypeString,
-				Optional:     true,
-				ForceNew:     true,
-				Default:      kms.KeyUsageTypeEncryptDecrypt,
-				ValidateFunc: validation.StringInSlice(kms.KeyUsageType_Values(), false),
-			},
-			"multi_region": {
-				Type:     schema.TypeBool,
-				Optional: true,
-				Computed: true,
-				ForceNew: true,
-			},
-			"policy": {
-				Type:             schema.TypeString,
-				Optional:         true,
-				Computed:         true,
-				DiffSuppressFunc: verify.SuppressEquivalentPolicyDiffs,
-				ValidateFunc:     validation.StringIsJSON,
-			},
-			"tags":     tftags.TagsSchema(),
-			"tags_all": tftags.TagsSchemaComputed(),
 		},
 	}
 }
 
 func resourceKeyCreate(d *schema.ResourceData, meta interface{}) error {
 	conn := meta.(*conns.AWSClient).KMSConn
-	defaultTagsConfig := meta.(*conns.AWSClient).DefaultTagsConfig
-	tags := defaultTagsConfig.MergeTags(tftags.New(d.Get("tags").(map[string]interface{})))
 
 	input := &kms.CreateKeyInput{
-		BypassPolicyLockoutSafetyCheck: aws.Bool(d.Get("bypass_policy_lockout_safety_check").(bool)),
-		CustomerMasterKeySpec:          aws.String(d.Get("customer_master_key_spec").(string)),
-		KeyUsage:                       aws.String(d.Get("key_usage").(string)),
+		CustomerMasterKeySpec: aws.String(d.Get("customer_master_key_spec").(string)),
 	}
 
 	if v, ok := d.GetOk("description"); ok {
 		input.Description = aws.String(v.(string))
 	}
 
-	if v, ok := d.GetOk("multi_region"); ok {
-		input.MultiRegion = aws.Bool(v.(bool))
-	}
-
-	if v, ok := d.GetOk("policy"); ok {
-		input.Policy = aws.String(v.(string))
-	}
-
-	if len(tags) > 0 {
-		input.Tags = Tags(tags.IgnoreAWS())
-	}
-
-	// AWS requires any principal in the policy to exist before the key is created.
-	// The KMS service's awareness of principals is limited by "eventual consistency".
-	// They acknowledge this here:
-	// http://docs.aws.amazon.com/kms/latest/APIReference/API_CreateKey.html
 	log.Printf("[DEBUG] Creating KMS Key: %s", input)
 
-	outputRaw, err := WaitIAMPropagation(func() (interface{}, error) {
-		return conn.CreateKey(input)
-	})
+	output, err := conn.CreateKey(input)
 
 	if err != nil {
 		return fmt.Errorf("error creating KMS Key: %w", err)
 	}
 
-	d.SetId(aws.StringValue(outputRaw.(*kms.CreateKeyOutput).KeyMetadata.KeyId))
+	if output == nil || output.KeyMetadata == nil {
+		return fmt.Errorf("error creating KMS Key: empty result")
+	}
 
-	if enableKeyRotation := d.Get("enable_key_rotation").(bool); enableKeyRotation {
-		if err := updateKeyRotationEnabled(conn, d.Id(), enableKeyRotation); err != nil {
+	d.SetId(aws.StringValue(output.KeyMetadata.KeyId))
+
+	// The KMS service enables rotation for every key created,
+	// so rotation is disabled explicitly unless it is requested.
+	if !d.Get("enable_key_rotation").(bool) {
+		if err := updateKeyRotationEnabled(conn, d.Id(), false); err != nil {
 			return err
 		}
 	}
 
-	if enabled := d.Get("is_enabled").(bool); !enabled {
-		if err := updateKeyEnabled(conn, d.Id(), enabled); err != nil {
+	// Rotation can only be managed for enabled keys, so the key is disabled afterwards.
+	if !d.Get("is_enabled").(bool) {
+		if err := updateKeyEnabled(conn, d.Id(), false); err != nil {
 			return err
-		}
-	}
-
-	// Wait for propagation since KMS is eventually consistent.
-	if v, ok := d.GetOk("policy"); ok {
-		if err := WaitKeyPolicyPropagated(conn, d.Id(), v.(string)); err != nil {
-			return fmt.Errorf("error waiting for KMS Key (%s) policy propagation: %w", d.Id(), err)
-		}
-	}
-
-	if len(tags) > 0 {
-		if err := WaitTagsPropagated(conn, d.Id(), tags); err != nil {
-			return fmt.Errorf("error waiting for KMS Key (%s) tag propagation: %w", d.Id(), err)
 		}
 	}
 
@@ -170,11 +113,12 @@ func resourceKeyCreate(d *schema.ResourceData, meta interface{}) error {
 }
 
 func resourceKeyRead(d *schema.ResourceData, meta interface{}) error {
-	conn := meta.(*conns.AWSClient).KMSConn
-	defaultTagsConfig := meta.(*conns.AWSClient).DefaultTagsConfig
-	ignoreTagsConfig := meta.(*conns.AWSClient).IgnoreTagsConfig
+	client := meta.(*conns.AWSClient)
+	conn := client.KMSConn
 
-	key, err := findKey(conn, d.Id(), d.IsNewResource())
+	keyID := KeyIDFromARNOrAliasName(d.Id())
+
+	key, err := findKeyWithRotation(conn, keyID, d.IsNewResource())
 
 	if !d.IsNewResource() && tfresource.NotFound(err) {
 		log.Printf("[WARN] KMS Key (%s) not found, removing from state", d.Id())
@@ -183,41 +127,17 @@ func resourceKeyRead(d *schema.ResourceData, meta interface{}) error {
 	}
 
 	if err != nil {
-		return err
+		return fmt.Errorf("error reading KMS Key (%s): %w", d.Id(), err)
 	}
 
-	if aws.BoolValue(key.metadata.MultiRegion) &&
-		aws.StringValue(key.metadata.MultiRegionConfiguration.MultiRegionKeyType) != kms.MultiRegionKeyTypePrimary {
-		return fmt.Errorf("KMS Key (%s) is not a multi-Region primary key", d.Id())
-	}
+	d.SetId(aws.StringValue(key.metadata.KeyId))
 
-	d.Set("arn", key.metadata.Arn)
-	d.Set("customer_master_key_spec", key.metadata.CustomerMasterKeySpec)
+	d.Set("arn", KeyARN(client.Partition, client.Region, client.AccountID, d.Id()))
+	d.Set("customer_master_key_spec", kms.CustomerMasterKeySpecSymmetricDefault)
 	d.Set("description", key.metadata.Description)
 	d.Set("enable_key_rotation", key.rotation)
-	d.Set("is_enabled", key.metadata.Enabled)
+	d.Set("is_enabled", aws.BoolValue(key.metadata.Enabled))
 	d.Set("key_id", key.metadata.KeyId)
-	d.Set("key_usage", key.metadata.KeyUsage)
-	d.Set("multi_region", key.metadata.MultiRegion)
-
-	policyToSet, err := verify.SecondJSONUnlessEquivalent(d.Get("policy").(string), key.policy)
-
-	if err != nil {
-		return fmt.Errorf("while setting policy (%s), encountered: %w", key.policy, err)
-	}
-
-	d.Set("policy", policyToSet)
-
-	tags := key.tags.IgnoreAWS().IgnoreConfig(ignoreTagsConfig)
-
-	//lintignore:AWSR002
-	if err := d.Set("tags", tags.RemoveDefaultConfig(defaultTagsConfig).Map()); err != nil {
-		return fmt.Errorf("error setting tags: %w", err)
-	}
-
-	if err := d.Set("tags_all", tags.Map()); err != nil {
-		return fmt.Errorf("error setting tags_all: %w", err)
-	}
 
 	return nil
 }
@@ -226,26 +146,20 @@ func resourceKeyUpdate(d *schema.ResourceData, meta interface{}) error {
 	conn := meta.(*conns.AWSClient).KMSConn
 
 	if hasChange, enabled := d.HasChange("is_enabled"), d.Get("is_enabled").(bool); hasChange && enabled {
-		// Enable before any attributes are modified.
+		// Enable before any attributes are modified because we cannot modify disabled keys.
 		if err := updateKeyEnabled(conn, d.Id(), enabled); err != nil {
 			return err
 		}
 	}
 
-	if hasChange, enableKeyRotation := d.HasChange("enable_key_rotation"), d.Get("enable_key_rotation").(bool); hasChange {
-		if err := updateKeyRotationEnabled(conn, d.Id(), enableKeyRotation); err != nil {
+	if d.HasChange("enable_key_rotation") {
+		if err := updateKeyRotationEnabled(conn, d.Id(), d.Get("enable_key_rotation").(bool)); err != nil {
 			return err
 		}
 	}
 
 	if d.HasChange("description") {
 		if err := updateKeyDescription(conn, d.Id(), d.Get("description").(string)); err != nil {
-			return err
-		}
-	}
-
-	if d.HasChange("policy") {
-		if err := updateKeyPolicy(conn, d.Id(), d.Get("policy").(string), d.Get("bypass_policy_lockout_safety_check").(bool)); err != nil {
 			return err
 		}
 	}
@@ -257,18 +171,6 @@ func resourceKeyUpdate(d *schema.ResourceData, meta interface{}) error {
 		}
 	}
 
-	if d.HasChange("tags_all") {
-		o, n := d.GetChange("tags_all")
-
-		if err := UpdateTags(conn, d.Id(), o, n); err != nil {
-			return fmt.Errorf("error updating KMS Key (%s) tags: %w", d.Id(), err)
-		}
-
-		if err := WaitTagsPropagated(conn, d.Id(), tftags.New(n)); err != nil {
-			return fmt.Errorf("error waiting for KMS Key (%s) tag propagation: %w", d.Id(), err)
-		}
-	}
-
 	return resourceKeyRead(d, meta)
 }
 
@@ -276,7 +178,7 @@ func resourceKeyDelete(d *schema.ResourceData, meta interface{}) error {
 	conn := meta.(*conns.AWSClient).KMSConn
 
 	input := &kms.ScheduleKeyDeletionInput{
-		KeyId: aws.String(d.Id()),
+		KeyId: aws.String(KeyIDFromARNOrAliasName(d.Id())),
 	}
 
 	if v, ok := d.GetOk("deletion_window_in_days"); ok {
@@ -284,13 +186,15 @@ func resourceKeyDelete(d *schema.ResourceData, meta interface{}) error {
 	}
 
 	log.Printf("[DEBUG] Deleting KMS Key: (%s)", d.Id())
+
 	_, err := conn.ScheduleKeyDeletion(input)
 
 	if tfawserr.ErrCodeEquals(err, kms.ErrCodeNotFoundException) {
 		return nil
 	}
 
-	if tfawserr.ErrMessageContains(err, kms.ErrCodeInvalidStateException, "is pending deletion") {
+	// The key is already scheduled for deletion, nothing to do.
+	if err != nil && strings.Contains(err.Error(), "is pending deletion") {
 		return nil
 	}
 
@@ -298,13 +202,145 @@ func resourceKeyDelete(d *schema.ResourceData, meta interface{}) error {
 		return fmt.Errorf("error deleting KMS Key (%s): %w", d.Id(), err)
 	}
 
-	if _, err := WaitKeyDeleted(conn, d.Id()); err != nil {
-		return fmt.Errorf("error waiting for KMS Key (%s) to delete: %w", d.Id(), err)
+	// The key is deleted by the KMS service when the pending window is over.
+	// Until then it is in the PendingDeletion state which is treated as deleted by the provider.
+
+	return nil
+}
+
+type keyWithRotation struct {
+	metadata *kms.KeyMetadata
+	rotation bool
+}
+
+func findKeyWithRotation(conn *kms.KMS, keyID string, isNewResource bool) (*keyWithRotation, error) {
+	outputRaw, err := tfresource.RetryWhenNewResourceNotFound(PropagationTimeout, func() (interface{}, error) {
+		metadata, err := FindKeyByID(conn, keyID)
+
+		if err != nil {
+			return nil, err
+		}
+
+		rotation, err := FindKeyRotationEnabledByKeyID(conn, keyID)
+
+		if err != nil {
+			return nil, err
+		}
+
+		return &keyWithRotation{
+			metadata: metadata,
+			rotation: aws.BoolValue(rotation),
+		}, nil
+	}, isNewResource)
+
+	if err != nil {
+		return nil, err
+	}
+
+	return outputRaw.(*keyWithRotation), nil
+}
+
+func updateKeyDescription(conn *kms.KMS, keyID string, description string) error {
+	input := &kms.UpdateKeyDescriptionInput{
+		Description: aws.String(description),
+		KeyId:       aws.String(keyID),
+	}
+
+	log.Printf("[DEBUG] Updating KMS Key description: %s", input)
+
+	_, err := tfresource.RetryWhenAWSErrCodeEquals(PropagationTimeout, func() (interface{}, error) {
+		return conn.UpdateKeyDescription(input)
+	}, kms.ErrCodeNotFoundException)
+
+	if err != nil {
+		return fmt.Errorf("error updating KMS Key (%s) description: %w", keyID, err)
 	}
 
 	return nil
 }
 
+func updateKeyEnabled(conn *kms.KMS, keyID string, enabled bool) error {
+	log.Printf("[DEBUG] Updating KMS Key (%s) key enabled: %t", keyID, enabled)
+
+	_, err := tfresource.RetryWhenAWSErrCodeEquals(PropagationTimeout, func() (interface{}, error) {
+		if enabled {
+			return conn.EnableKey(&kms.EnableKeyInput{
+				KeyId: aws.String(keyID),
+			})
+		}
+
+		return conn.DisableKey(&kms.DisableKeyInput{
+			KeyId: aws.String(keyID),
+		})
+	}, kms.ErrCodeNotFoundException)
+
+	if err != nil {
+		return fmt.Errorf("error updating KMS Key (%s) key enabled (%t): %w", keyID, enabled, err)
+	}
+
+	return nil
+}
+
+func updateKeyPolicy(conn *kms.KMS, keyID string, policy string, bypassPolicyLockoutSafetyCheck bool) error {
+	policy, err := structure.NormalizeJsonString(policy)
+
+	if err != nil {
+		return fmt.Errorf("policy contains invalid JSON: %w", err)
+	}
+
+	updateFunc := func() (interface{}, error) {
+		input := &kms.PutKeyPolicyInput{
+			BypassPolicyLockoutSafetyCheck: aws.Bool(bypassPolicyLockoutSafetyCheck),
+			KeyId:                          aws.String(keyID),
+			Policy:                         aws.String(policy),
+			PolicyName:                     aws.String(PolicyNameDefault),
+		}
+
+		log.Printf("[DEBUG] Updating KMS Key policy: %s", input)
+
+		return conn.PutKeyPolicy(input)
+	}
+
+	_, err = tfresource.RetryWhenAWSErrCodeEquals(PropagationTimeout, updateFunc, kms.ErrCodeNotFoundException, kms.ErrCodeMalformedPolicyDocumentException)
+
+	if err != nil {
+		return fmt.Errorf("error updating KMS Key (%s) policy: %w", keyID, err)
+	}
+
+	// Wait for propagation since KMS is eventually consistent.
+	err = WaitKeyPolicyPropagated(conn, keyID, policy)
+
+	if err != nil {
+		return fmt.Errorf("error waiting for KMS Key (%s) policy propagation: %w", keyID, err)
+	}
+
+	return nil
+}
+
+func updateKeyRotationEnabled(conn *kms.KMS, keyID string, enabled bool) error {
+	log.Printf("[DEBUG] Updating KMS Key (%s) key rotation enabled: %t", keyID, enabled)
+
+	_, err := tfresource.RetryWhenAWSErrCodeEquals(PropagationTimeout, func() (interface{}, error) {
+		if enabled {
+			return conn.EnableKeyRotation(&kms.EnableKeyRotationInput{
+				KeyId: aws.String(keyID),
+			})
+		}
+
+		return conn.DisableKeyRotation(&kms.DisableKeyRotationInput{
+			KeyId: aws.String(keyID),
+		})
+	}, kms.ErrCodeNotFoundException)
+
+	if err != nil {
+		return fmt.Errorf("error updating KMS Key (%s) key rotation enabled (%t): %w", keyID, enabled, err)
+	}
+
+	return nil
+}
+
+// kmsKey and findKey are used by the aws_kms_replica_key and aws_kms_replica_external_key
+// resources which are not supported by Rockit Cloud.
 type kmsKey struct {
 	metadata *kms.KeyMetadata
 	policy   string
@@ -362,134 +398,4 @@ func findKey(conn *kms.KMS, keyID string, isNewResource bool) (*kmsKey, error) {
 	}
 
 	return outputRaw.(*kmsKey), nil
-}
-
-func updateKeyDescription(conn *kms.KMS, keyID string, description string) error {
-	input := &kms.UpdateKeyDescriptionInput{
-		Description: aws.String(description),
-		KeyId:       aws.String(keyID),
-	}
-
-	log.Printf("[DEBUG] Updating KMS Key description: %s", input)
-	_, err := conn.UpdateKeyDescription(input)
-
-	if err != nil {
-		return fmt.Errorf("error updating KMS Key (%s) description: %w", keyID, err)
-	}
-
-	// Wait for propagation since KMS is eventually consistent.
-	err = WaitKeyDescriptionPropagated(conn, keyID, description)
-
-	if err != nil {
-		return fmt.Errorf("error waiting for KMS Key (%s) description propagation: %w", keyID, err)
-	}
-
-	return nil
-}
-
-func updateKeyEnabled(conn *kms.KMS, keyID string, enabled bool) error {
-	updateFunc := func() (interface{}, error) {
-		var err error
-
-		log.Printf("[DEBUG] Updating KMS Key (%s) key enabled: %t", keyID, enabled)
-		if enabled {
-			_, err = conn.EnableKey(&kms.EnableKeyInput{
-				KeyId: aws.String(keyID),
-			})
-		} else {
-			_, err = conn.DisableKey(&kms.DisableKeyInput{
-				KeyId: aws.String(keyID),
-			})
-		}
-
-		return nil, err
-	}
-
-	_, err := tfresource.RetryWhenAWSErrCodeEquals(PropagationTimeout, updateFunc, kms.ErrCodeNotFoundException)
-
-	if err != nil {
-		return fmt.Errorf("error updating KMS Key (%s) key enabled (%t): %w", keyID, enabled, err)
-	}
-
-	// Wait for propagation since KMS is eventually consistent.
-	err = WaitKeyStatePropagated(conn, keyID, enabled)
-
-	if err != nil {
-		return fmt.Errorf("error waiting for KMS Key (%s) key state propagation: %w", keyID, err)
-	}
-
-	return nil
-}
-
-func updateKeyPolicy(conn *kms.KMS, keyID string, policy string, bypassPolicyLockoutSafetyCheck bool) error {
-	policy, err := structure.NormalizeJsonString(policy)
-
-	if err != nil {
-		return fmt.Errorf("policy contains invalid JSON: %w", err)
-	}
-
-	updateFunc := func() (interface{}, error) {
-		var err error
-
-		input := &kms.PutKeyPolicyInput{
-			BypassPolicyLockoutSafetyCheck: aws.Bool(bypassPolicyLockoutSafetyCheck),
-			KeyId:                          aws.String(keyID),
-			Policy:                         aws.String(policy),
-			PolicyName:                     aws.String(PolicyNameDefault),
-		}
-
-		log.Printf("[DEBUG] Updating KMS Key policy: %s", input)
-		_, err = conn.PutKeyPolicy(input)
-
-		return nil, err
-	}
-
-	_, err = tfresource.RetryWhenAWSErrCodeEquals(PropagationTimeout, updateFunc, kms.ErrCodeNotFoundException, kms.ErrCodeMalformedPolicyDocumentException)
-
-	if err != nil {
-		return fmt.Errorf("error updating KMS Key (%s) policy: %w", keyID, err)
-	}
-
-	// Wait for propagation since KMS is eventually consistent.
-	err = WaitKeyPolicyPropagated(conn, keyID, policy)
-
-	if err != nil {
-		return fmt.Errorf("error waiting for KMS Key (%s) policy propagation: %w", keyID, err)
-	}
-
-	return nil
-}
-
-func updateKeyRotationEnabled(conn *kms.KMS, keyID string, enabled bool) error {
-	updateFunc := func() (interface{}, error) {
-		var err error
-
-		log.Printf("[DEBUG] Updating KMS Key (%s) key rotation enabled: %t", keyID, enabled)
-		if enabled {
-			_, err = conn.EnableKeyRotation(&kms.EnableKeyRotationInput{
-				KeyId: aws.String(keyID),
-			})
-		} else {
-			_, err = conn.DisableKeyRotation(&kms.DisableKeyRotationInput{
-				KeyId: aws.String(keyID),
-			})
-		}
-
-		return nil, err
-	}
-
-	_, err := tfresource.RetryWhenAWSErrCodeEquals(KeyRotationUpdatedTimeout, updateFunc, kms.ErrCodeNotFoundException, kms.ErrCodeDisabledException)
-
-	if err != nil {
-		return fmt.Errorf("error updating KMS Key (%s) key rotation enabled (%t): %w", keyID, enabled, err)
-	}
-
-	// Wait for propagation since KMS is eventually consistent.
-	err = WaitKeyRotationEnabledPropagated(conn, keyID, enabled)
-
-	if err != nil {
-		return fmt.Errorf("error waiting for KMS Key (%s) key rotation propagation: %w", keyID, err)
-	}
-
-	return nil
 }

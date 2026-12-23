@@ -10,7 +10,68 @@ import (
 const (
 	ARNSeparator = "/"
 	ARNService   = "kms"
+
+	keyARNResourcePrefix = "key" + ARNSeparator
 )
+
+// KeyARN returns the ARN of the KMS key with the specified ID.
+// The Rockit Cloud KMS API does not return key ARNs, so they are composed locally
+// from the provider configuration and the key ID returned by the API.
+func KeyARN(partition, region, accountID, keyID string) string {
+	return arn.ARN{
+		Partition: partition,
+		Service:   ARNService,
+		Region:    region,
+		AccountID: accountID,
+		Resource:  keyARNResourcePrefix + keyID,
+	}.String()
+}
+
+// AliasARN returns the ARN of the KMS alias with the specified name.
+// The Rockit Cloud KMS API does not return alias ARNs, so they are composed locally
+// from the provider configuration and the alias name returned by the API.
+func AliasARN(partition, region, accountID, aliasName string) string {
+	return arn.ARN{
+		Partition: partition,
+		Service:   ARNService,
+		Region:    region,
+		AccountID: accountID,
+		Resource:  aliasName,
+	}.String()
+}
+
+// KeyIDFromARNOrAliasName converts the specified key or alias ARN to the identifier accepted by the KMS API.
+// Key IDs and alias names are returned unchanged because the API accepts only them.
+// See https://docs.aws.amazon.com/kms/latest/APIReference/API_DescribeKey.html#API_DescribeKey_RequestParameters.
+func KeyIDFromARNOrAliasName(idOrARN string) string {
+	if !arn.IsARN(idOrARN) {
+		return idOrARN
+	}
+
+	parsedARN, err := arn.Parse(idOrARN)
+
+	if err != nil {
+		return idOrARN
+	}
+
+	return strings.TrimPrefix(parsedARN.Resource, keyARNResourcePrefix)
+}
+
+// AliasNameFromARNOrName converts the specified alias ARN to the alias name accepted by the KMS API.
+// Alias names are returned unchanged because the API accepts only them.
+func AliasNameFromARNOrName(nameOrARN string) string {
+	if !arn.IsARN(nameOrARN) {
+		return nameOrARN
+	}
+
+	parsedARN, err := arn.Parse(nameOrARN)
+
+	if err != nil {
+		return nameOrARN
+	}
+
+	return parsedARN.Resource
+}
 
 // AliasARNToKeyARN converts an alias ARN to a CMK ARN.
 func AliasARNToKeyARN(inputARN, keyID string) (string, error) {
@@ -49,11 +110,11 @@ func KeyARNOrIDEqual(arnOrID1, arnOrID2 string) bool {
 	secondIsARN := err == nil
 
 	if firstIsARN && !secondIsARN {
-		return arn1.Resource == "key/"+arnOrID2
+		return arn1.Resource == keyARNResourcePrefix+arnOrID2
 	}
 
 	if secondIsARN && !firstIsARN {
-		return arn2.Resource == "key/"+arnOrID1
+		return arn2.Resource == keyARNResourcePrefix+arnOrID1
 	}
 
 	return false
