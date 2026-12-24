@@ -205,13 +205,13 @@ func resourceTransitGatewayRead(d *schema.ResourceData, meta interface{}) error 
 	transitGateway, err := FindTransitGatewayByID(conn, d.Id())
 
 	if !d.IsNewResource() && tfresource.NotFound(err) {
-		log.Printf("[WARN] EC2 Transit Gateway Connect %s not found, removing from state", d.Id())
+		log.Printf("[WARN] EC2 Transit Gateway %s not found, removing from state", d.Id())
 		d.SetId("")
 		return nil
 	}
 
 	if err != nil {
-		return fmt.Errorf("error reading EC2 Transit Gateway Connect (%s): %w", d.Id(), err)
+		return fmt.Errorf("error reading EC2 Transit Gateway (%s): %w", d.Id(), err)
 	}
 
 	d.Set("amazon_side_asn", transitGateway.Options.AmazonSideAsn)
