@@ -35,6 +35,18 @@ func TestAccTransitGateway_serial(t *testing.T) {
 			"Tags":                  testAccTransitGatewayConnectPeer_tags,
 			"TransitGatewayAddress": testAccTransitGatewayConnectPeer_TransitGatewayAddress,
 		},
+		"DefaultRouteTableAssociation": {
+			"basic":                    testAccTransitGatewayDefaultRouteTableAssociation_basic,
+			"disappears":               testAccTransitGatewayDefaultRouteTableAssociation_disappears,
+			"disappearsTransitGateway": testAccTransitGatewayDefaultRouteTableAssociation_disappears_TransitGateway,
+			"Disabled":                 testAccTransitGatewayDefaultRouteTableAssociation_disabled,
+		},
+		"DefaultRouteTablePropagation": {
+			"basic":                    testAccTransitGatewayDefaultRouteTablePropagation_basic,
+			"disappears":               testAccTransitGatewayDefaultRouteTablePropagation_disappears,
+			"disappearsTransitGateway": testAccTransitGatewayDefaultRouteTablePropagation_disappears_TransitGateway,
+			"Disabled":                 testAccTransitGatewayDefaultRouteTablePropagation_disabled,
+		},
 		"Gateway": {
 			"basic":                       testAccTransitGateway_basic,
 			"disappears":                  testAccTransitGateway_disappears,
