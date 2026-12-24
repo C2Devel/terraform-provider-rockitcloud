@@ -61,12 +61,12 @@ func ResourceTransitGatewayVPCAttachment() *schema.Resource {
 			"transit_gateway_default_route_table_association": {
 				Type:     schema.TypeBool,
 				Optional: true,
-				Default:  true,
+				Computed: true,
 			},
 			"transit_gateway_default_route_table_propagation": {
 				Type:     schema.TypeBool,
 				Optional: true,
-				Default:  true,
+				Computed: true,
 			},
 			"transit_gateway_id": {
 				Type:         schema.TypeString,
@@ -139,7 +139,7 @@ func resourceTransitGatewayVPCAttachmentCreate(d *schema.ResourceData, meta inte
 	// We cannot modify Transit Gateway Route Tables for shared Transit Gateways
 	if aws.StringValue(transitGateway.OwnerId) == aws.StringValue(output.TransitGatewayVpcAttachment.VpcOwnerId) {
 		associationRtbId := aws.StringValue(transitGateway.Options.AssociationDefaultRouteTableId)
-		associate := d.Get("transit_gateway_default_route_table_association").(bool)
+		associate := transitGatewayVPCAttachmentDefaultRouteTableFlag(d, "transit_gateway_default_route_table_association")
 
 		if err := transitGatewayRouteTableAssociationUpdate(conn, associationRtbId, d.Id(), associate); err != nil {
 			return fmt.Errorf(
@@ -149,7 +149,7 @@ func resourceTransitGatewayVPCAttachmentCreate(d *schema.ResourceData, meta inte
 		}
 
 		propagationRtbId := aws.StringValue(transitGateway.Options.PropagationDefaultRouteTableId)
-		propagate := d.Get("transit_gateway_default_route_table_propagation").(bool)
+		propagate := transitGatewayVPCAttachmentDefaultRouteTableFlag(d, "transit_gateway_default_route_table_propagation")
 
 		if err := transitGatewayRouteTablePropagationUpdate(conn, propagationRtbId, d.Id(), propagate); err != nil {
 			return fmt.Errorf(
@@ -201,7 +201,7 @@ func resourceTransitGatewayVPCAttachmentRead(d *schema.ResourceData, meta interf
 		return fmt.Errorf("error describing EC2 Transit Gateway (%s): missing options", transitGatewayID)
 	}
 
-	// Default these to a non-nil value so we can match the existing schema of Default: true
+	// Non-nil value means true, route tables of shared transit gateway cannot be read
 	transitGatewayDefaultRouteTableAssociation := &ec2.TransitGatewayRouteTableAssociation{}
 	transitGatewayDefaultRouteTablePropagation := &ec2.TransitGatewayRouteTablePropagation{}
 
@@ -350,4 +350,17 @@ func resourceTransitGatewayVPCAttachmentDelete(d *schema.ResourceData, meta inte
 	}
 
 	return nil
+}
+
+// Unset argument means true, Computed schema keeps value read from Platform.
+func transitGatewayVPCAttachmentDefaultRouteTableFlag(d *schema.ResourceData, key string) bool {
+	config := d.GetRawConfig()
+
+	if config.IsNull() || !config.IsKnown() {
+		return true
+	}
+
+	v := config.GetAttr(key)
+
+	return !v.IsKnown() || v.IsNull() || v.True()
 }
