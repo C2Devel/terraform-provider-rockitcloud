@@ -70,6 +70,9 @@ The following arguments are supported:
 ~> **Note** `transit_gateway_default_route_table_association` and `transit_gateway_default_route_table_propagation`
 cannot be configured for shared transit gateways.
 
+~> **Note** If the transit gateway has no default association route table, `transit_gateway_default_route_table_association` has no effect.
+If the transit gateway has no default propagation route table, `transit_gateway_default_route_table_propagation` has no effect.
+
 ## Attribute Reference
 
 ### Supported attributes

@@ -132,6 +132,7 @@ func TestAccTransitGateway_serial(t *testing.T) {
 			"TransitGatewayDefaultRouteTableAssociation":                       testAccTransitGatewayVPCAttachment_TransitGatewayDefaultRouteTableAssociation,
 			"TransitGatewayDefaultRouteTableAssociationAndPropagationDisabled": testAccTransitGatewayVPCAttachment_TransitGatewayDefaultRouteTableAssociationAndPropagationDisabled,
 			"TransitGatewayDefaultRouteTablePropagation":                       testAccTransitGatewayVPCAttachment_TransitGatewayDefaultRouteTablePropagation,
+			"TransitGatewayWithoutDefaultRouteTables":                          testAccTransitGatewayVPCAttachment_TransitGatewayWithoutDefaultRouteTables,
 		},
 		"VpcAttachmentAccepter": {
 			"basic": testAccTransitGatewayVPCAttachmentAccepter_basic,
