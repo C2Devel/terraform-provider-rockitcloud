@@ -1117,6 +1117,8 @@ func Provider() *schema.Provider {
 			"aws_ec2_transit_gateway":            ec2.ResourceTransitGateway(),
 			// "aws_ec2_transit_gateway_connect":                      ec2.ResourceTransitGatewayConnect(),
 			// "aws_ec2_transit_gateway_connect_peer":                 ec2.ResourceTransitGatewayConnectPeer(),
+			"aws_ec2_transit_gateway_default_route_table_association": ec2.ResourceTransitGatewayDefaultRouteTableAssociation(),
+			"aws_ec2_transit_gateway_default_route_table_propagation": ec2.ResourceTransitGatewayDefaultRouteTablePropagation(),
 			// "aws_ec2_transit_gateway_multicast_domain":             ec2.ResourceTransitGatewayMulticastDomain(),
 			// "aws_ec2_transit_gateway_multicast_domain_association": ec2.ResourceTransitGatewayMulticastDomainAssociation(),
 			// "aws_ec2_transit_gateway_multicast_group_member":       ec2.ResourceTransitGatewayMulticastGroupMember(),
