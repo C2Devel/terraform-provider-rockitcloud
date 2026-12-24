@@ -35,6 +35,19 @@ func TestAccTransitGateway_serial(t *testing.T) {
 			"Tags":                  testAccTransitGatewayConnectPeer_tags,
 			"TransitGatewayAddress": testAccTransitGatewayConnectPeer_TransitGatewayAddress,
 		},
+		"DefaultRouteTableAssociation": {
+			"basic":                     testAccTransitGatewayDefaultRouteTableAssociation_basic,
+			"disappears":                testAccTransitGatewayDefaultRouteTableAssociation_disappears,
+			"disappearsTransitGateway":  testAccTransitGatewayDefaultRouteTableAssociation_disappears_TransitGateway,
+			"Disabled":                  testAccTransitGatewayDefaultRouteTableAssociation_disabled,
+			"OriginalRouteTableDeleted": testAccTransitGatewayDefaultRouteTableAssociation_originalRouteTableDeleted,
+		},
+		"DefaultRouteTablePropagation": {
+			"basic":                    testAccTransitGatewayDefaultRouteTablePropagation_basic,
+			"disappears":               testAccTransitGatewayDefaultRouteTablePropagation_disappears,
+			"disappearsTransitGateway": testAccTransitGatewayDefaultRouteTablePropagation_disappears_TransitGateway,
+			"Disabled":                 testAccTransitGatewayDefaultRouteTablePropagation_disabled,
+		},
 		"Gateway": {
 			"basic":                       testAccTransitGateway_basic,
 			"disappears":                  testAccTransitGateway_disappears,
@@ -656,6 +669,41 @@ func testAccCheckTransitGatewayRecreated(i, j *ec2.TransitGateway) resource.Test
 		}
 
 		return nil
+	}
+}
+
+func testAccCheckTransitGatewayOptions(resourceName string, check func(*ec2.TransitGatewayOptions) error) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("Not found: %s", resourceName)
+		}
+
+		conn := acctest.Provider.Meta().(*conns.AWSClient).EC2Conn
+
+		output, err := tfec2.FindTransitGatewayByID(conn, rs.Primary.ID)
+
+		if err != nil {
+			return err
+		}
+
+		return check(output.Options)
+	}
+}
+
+// Deletes route table outside of Terraform, ID is taken from resource attribute
+func testAccCheckTransitGatewayRouteTableDisappearsByAttribute(resourceName, key string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("Not found: %s", resourceName)
+		}
+
+		r := tfec2.ResourceTransitGatewayRouteTable()
+		d := r.Data(nil)
+		d.SetId(rs.Primary.Attributes[key])
+
+		return acctest.DeleteResource(r, d, acctest.Provider.Meta())
 	}
 }
 
