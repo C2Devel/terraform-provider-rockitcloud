@@ -139,6 +139,10 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   transit_gateway_default_route_table_association = false
   transit_gateway_id                              = aws_ec2_transit_gateway.test.id
   vpc_id                                          = aws_vpc.test.id
+
+  tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
+  }
 }
 
 resource "aws_ec2_transit_gateway_route_table" "test" {
