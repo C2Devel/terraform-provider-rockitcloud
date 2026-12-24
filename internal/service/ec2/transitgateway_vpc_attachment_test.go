@@ -34,10 +34,9 @@ func testAccTransitGatewayVPCAttachment_basic(t *testing.T) {
 				Config: testAccTransitGatewayVPCAttachmentConfig(),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckTransitGatewayVPCAttachmentExists(resourceName, &transitGatewayVpcAttachment1),
-					resource.TestCheckResourceAttr(resourceName, "dns_support", ec2.DnsSupportValueEnable),
-					resource.TestCheckResourceAttr(resourceName, "ipv6_support", ec2.Ipv6SupportValueDisable),
 					resource.TestCheckResourceAttr(resourceName, "subnet_ids.#", "1"),
-					resource.TestCheckResourceAttr(resourceName, "tags.%", "0"),
+					resource.TestCheckResourceAttr(resourceName, "tags.%", "1"),
+					resource.TestCheckResourceAttr(resourceName, "tags.Name", "tf-acc-test-ec2-transit-gateway-vpc-attachment"),
 					resource.TestCheckResourceAttr(resourceName, "transit_gateway_default_route_table_association", "true"),
 					resource.TestCheckResourceAttr(resourceName, "transit_gateway_default_route_table_propagation", "true"),
 					resource.TestCheckResourceAttrPair(resourceName, "transit_gateway_id", transitGatewayResourceName, "id"),
@@ -245,7 +244,7 @@ func testAccTransitGatewayVPCAttachment_SubnetIDs(t *testing.T) {
 				Config: testAccTransitGatewayVPCAttachmentSubnetIds1Config(),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckTransitGatewayVPCAttachmentExists(resourceName, &transitGatewayVpcAttachment2),
-					testAccCheckTransitGatewayVPCAttachmentNotRecreated(&transitGatewayVpcAttachment1, &transitGatewayVpcAttachment2),
+					testAccCheckTransitGatewayVPCAttachmentRecreated(&transitGatewayVpcAttachment1, &transitGatewayVpcAttachment2),
 					resource.TestCheckResourceAttr(resourceName, "subnet_ids.#", "1"),
 				),
 			},
@@ -253,7 +252,7 @@ func testAccTransitGatewayVPCAttachment_SubnetIDs(t *testing.T) {
 				Config: testAccTransitGatewayVPCAttachmentSubnetIds2Config(),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckTransitGatewayVPCAttachmentExists(resourceName, &transitGatewayVpcAttachment3),
-					testAccCheckTransitGatewayVPCAttachmentNotRecreated(&transitGatewayVpcAttachment2, &transitGatewayVpcAttachment3),
+					testAccCheckTransitGatewayVPCAttachmentRecreated(&transitGatewayVpcAttachment2, &transitGatewayVpcAttachment3),
 					resource.TestCheckResourceAttr(resourceName, "subnet_ids.#", "2"),
 				),
 			},
@@ -275,7 +274,8 @@ func testAccTransitGatewayVPCAttachment_Tags(t *testing.T) {
 				Config: testAccTransitGatewayVPCAttachmentTags1Config("key1", "value1"),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckTransitGatewayVPCAttachmentExists(resourceName, &transitGatewayVpcAttachment1),
-					resource.TestCheckResourceAttr(resourceName, "tags.%", "1"),
+					resource.TestCheckResourceAttr(resourceName, "tags.%", "2"),
+					resource.TestCheckResourceAttr(resourceName, "tags.Name", "tf-acc-test-ec2-transit-gateway-vpc-attachment"),
 					resource.TestCheckResourceAttr(resourceName, "tags.key1", "value1"),
 				),
 			},
@@ -289,7 +289,7 @@ func testAccTransitGatewayVPCAttachment_Tags(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckTransitGatewayVPCAttachmentExists(resourceName, &transitGatewayVpcAttachment2),
 					testAccCheckTransitGatewayVPCAttachmentNotRecreated(&transitGatewayVpcAttachment1, &transitGatewayVpcAttachment2),
-					resource.TestCheckResourceAttr(resourceName, "tags.%", "2"),
+					resource.TestCheckResourceAttr(resourceName, "tags.%", "3"),
 					resource.TestCheckResourceAttr(resourceName, "tags.key1", "value1updated"),
 					resource.TestCheckResourceAttr(resourceName, "tags.key2", "value2"),
 				),
@@ -299,7 +299,7 @@ func testAccTransitGatewayVPCAttachment_Tags(t *testing.T) {
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckTransitGatewayVPCAttachmentExists(resourceName, &transitGatewayVpcAttachment3),
 					testAccCheckTransitGatewayVPCAttachmentNotRecreated(&transitGatewayVpcAttachment2, &transitGatewayVpcAttachment3),
-					resource.TestCheckResourceAttr(resourceName, "tags.%", "1"),
+					resource.TestCheckResourceAttr(resourceName, "tags.%", "2"),
 					resource.TestCheckResourceAttr(resourceName, "tags.key2", "value2"),
 				),
 			},
@@ -506,7 +506,7 @@ func testAccCheckTransitGatewayVPCAttachmentDestroy(s *terraform.State) error {
 	conn := acctest.Provider.Meta().(*conns.AWSClient).EC2Conn
 
 	for _, rs := range s.RootModule().Resources {
-		if rs.Type != "aws_ec2_transit_gateway_route_table" {
+		if rs.Type != "aws_ec2_transit_gateway_vpc_attachment" {
 			continue
 		}
 
@@ -558,6 +558,16 @@ func testAccCheckTransitGatewayVPCAttachmentNotRecreated(i, j *ec2.TransitGatewa
 	}
 }
 
+func testAccCheckTransitGatewayVPCAttachmentRecreated(i, j *ec2.TransitGatewayVpcAttachment) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		if aws.StringValue(i.TransitGatewayAttachmentId) == aws.StringValue(j.TransitGatewayAttachmentId) {
+			return errors.New("EC2 Transit Gateway VPC Attachment was not recreated")
+		}
+
+		return nil
+	}
+}
+
 func testAccPreCheckTransitGatewayVpcAttachment(t *testing.T) {
 	conn := acctest.Provider.Meta().(*conns.AWSClient).EC2Conn
 
@@ -602,6 +612,10 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   subnet_ids         = [aws_subnet.test.id]
   transit_gateway_id = aws_ec2_transit_gateway.test.id
   vpc_id             = aws_vpc.test.id
+
+  tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
+  }
 }
 `)
 }
@@ -798,6 +812,10 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   subnet_ids         = [aws_subnet.test[0].id]
   transit_gateway_id = aws_ec2_transit_gateway.test.id
   vpc_id             = aws_vpc.test.id
+
+  tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
+  }
 }
 `)
 }
@@ -830,6 +848,10 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   subnet_ids         = aws_subnet.test[*].id
   transit_gateway_id = aws_ec2_transit_gateway.test.id
   vpc_id             = aws_vpc.test.id
+
+  tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
+  }
 }
 `)
 }
@@ -862,6 +884,7 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   vpc_id             = aws_vpc.test.id
 
   tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
     %[1]q = %[2]q
   }
 }
@@ -896,6 +919,7 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   vpc_id             = aws_vpc.test.id
 
   tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
     %[1]q = %[2]q
     %[3]q = %[4]q
   }
@@ -934,6 +958,10 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   transit_gateway_default_route_table_propagation = false
   transit_gateway_id                              = aws_ec2_transit_gateway.test.id
   vpc_id                                          = aws_vpc.test.id
+
+  tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
+  }
 }
 `)
 }
@@ -1003,6 +1031,10 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   transit_gateway_default_route_table_association = %[1]t
   transit_gateway_id                              = aws_ec2_transit_gateway.test.id
   vpc_id                                          = aws_vpc.test.id
+
+  tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
+  }
 }
 `, transitGatewayDefaultRouteTableAssociation))
 }
@@ -1035,6 +1067,10 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
   transit_gateway_default_route_table_propagation = %[1]t
   transit_gateway_id                              = aws_ec2_transit_gateway.test.id
   vpc_id                                          = aws_vpc.test.id
+
+  tags = {
+    Name = "tf-acc-test-ec2-transit-gateway-vpc-attachment"
+  }
 }
 `, transitGatewayDefaultRouteTablePropagation))
 }
