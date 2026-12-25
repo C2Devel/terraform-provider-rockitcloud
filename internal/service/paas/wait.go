@@ -33,7 +33,7 @@ func waitServiceCreated(ctx context.Context, conn *paas.PaaS, id string, timeout
 	return nil, err
 }
 
-func waitServiceUpdated(ctx context.Context, conn *paas.PaaS, id string, timeout time.Duration) (*paas.Service, error) { //nolint:unparam
+func waitServiceUpdated(ctx context.Context, conn *paas.PaaS, id string, timeout time.Duration) (*paas.Service, error) {
 	stateConf := &resource.StateChangeConf{
 		Pending: []string{ServiceStatusClaimed, ServiceStatusUpdating, ServiceStatusRecovering},
 		Target:  []string{ServiceStatusReady},

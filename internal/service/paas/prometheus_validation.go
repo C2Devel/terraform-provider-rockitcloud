@@ -8,7 +8,7 @@ import (
 	"github.com/hashicorp/terraform-provider-aws/internal/service/paas/services"
 )
 
-func validateServiceConfiguration(ctx context.Context, d *schema.ResourceDiff, meta interface{}) error {
+func validateServiceConfiguration(ctx context.Context, d *schema.ResourceDiff, meta interface{}, resource *schema.Resource) error {
 	if err := validateMySQLServiceConfiguration(d); err != nil {
 		return err
 	}
@@ -19,6 +19,9 @@ func validateServiceConfiguration(ctx context.Context, d *schema.ResourceDiff, m
 		return err
 	}
 	if err := validateKafkaServiceConfiguration(ctx, d, meta); err != nil {
+		return err
+	}
+	if err := validateKafkaAuthenticationConfiguration(d, resource); err != nil {
 		return err
 	}
 	if err := validateGitLabServiceConfiguration(d); err != nil {

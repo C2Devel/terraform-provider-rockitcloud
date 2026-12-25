@@ -22,6 +22,7 @@ description: |-
 [paas]: https://docs.k2.cloud/en/services/paas/index.html
 [pgsql-version]: https://docs.k2.cloud/en/api/paas/parameters/pgsql.html#version
 [kafka-version]: https://docs.k2.cloud/en/api/paas/parameters/kafka.html#version
+[paas-tls]: https://docs.k2.cloud/en/services/paas/index.html#tls
 [rabbitmq-version]: https://docs.k2.cloud/en/api/paas/parameters/rabbitmq.html#version
 [redis-version]: https://docs.k2.cloud/en/api/paas/parameters/redis.html#version
 [technical support]: https://support.k2int.ru/app/#/project/CS
@@ -627,6 +628,8 @@ resource "aws_paas_service" "kafka" {
 ```
 
 To create topics in this service, use the [aws_paas_kafka_topic](paas_kafka_topic.md) resource.
+To create Kafka users, use the [aws_paas_kafka_user](paas_kafka_user.md) resource.
+See also [Kafka authentication](#kafka-authentication).
 
 ### Prometheus service
 
@@ -1555,7 +1558,7 @@ The following arguments are optional:
 * `backup_db_name` - (Optional) The name of a database from the backup specified in the `backup_id` parameter.
 * `encoding` - (Optional) The database encoding.
 * `extensions` - (Optional) List of extensions for the database.
-    * _Valid values:_ `address_standardizer`, `address_standardizer_data_us`, `amcheck`, `autoinc`, `bloom`, `btree_gin`, `btree_gist`, `citext`,`cube`, `dblink`, `dict_int`, `dict_xsyn`, `earthdistance`, `fuzzystrmatch`, `hstore`, `intarray`, `isn`, `lo`, `ltree`, `moddatetime`, `pg_buffercache`, `pg_trgm`, `pg_visibility `, `pgcrypto`, `pgrowlocks`, `pgstattuple`, `postgis`, `postgis_tiger_geocoder`, `postgis_topology`, `postgres_fdw`, `seg`, `tablefunc`, `tcn`, `timescaledb`,  `tsm_system_rows`, `tsm_system_time`, `unaccent`, `uuid-ossp`, `xml2`
+    * _Valid values:_ `address_standardizer`, `address_standardizer_data_us`, `amcheck`, `autoinc`, `bloom`, `btree_gin`, `btree_gist`, `citext`,`cube`, `dblink`, `dict_int`, `dict_xsyn`, `earthdistance`, `fuzzystrmatch`, `hstore`, `intarray`, `isn`, `lo`, `ltree`, `moddatetime`, `pg_buffercache`, `pg_stat_statements`, `pg_trgm`, `pg_visibility `, `pgcrypto`, `pgrowlocks`, `pgstattuple`, `postgis`, `postgis_tiger_geocoder`, `postgis_topology`, `postgres_fdw`, `seg`, `tablefunc`, `tcn`, `timescaledb`,  `tsm_system_rows`, `tsm_system_time`, `unaccent`, `uuid-ossp`, `xml2`
 * `locale` - (Optional) The database locale.
 * `owner` - (Required) The name of the user who is the database owner. This must be one of the existing users.
   Such a user cannot be deleted as long as it is the database owner.
@@ -1711,9 +1714,15 @@ To switch back without data loss:
 In addition to the common arguments for all services [described above](#argument-reference),
 the `kafka` block can contain the following arguments:
 
+* `authz` - (Optional, Editable) Indicates whether ACL authorization is enabled. Requires `sasl = true` and `super_user`
+  (the cloud also requires `mtls`, which is enabled by default with TLS).
+  Without ACLs, users other than `super_user` have no access to topics and consumer groups.
+  See [Kafka authentication](#kafka-authentication).
 * `class` - (Optional) The service class.
     * _Valid values:_ `message_broker`
     * _Default value:_ `message_broker`
+* `external` - (Optional, Editable) Indicates whether the client listener on port 9094 is enabled. Requires `tls = true`.
+  Without `sasl`, the listener uses SSL without authentication, with `sasl` — SASL_SSL.
 * `logging` - (Optional, Editable) The logging settings for the service. The structure of this block is [described below](#logging).
 * `monitoring` - (Optional, Editable) The monitoring settings for the service. The structure of this block is [described below](#monitoring).
 * `options` - (Optional, Editable) Map containing other Kafka parameters.
@@ -1722,8 +1731,42 @@ the `kafka` block can contain the following arguments:
 ~> **Note** If a parameter name includes a dot, it cannot be passed in the `options`.
 If you need to use such a parameter, contact [technical support].
 
+* `sasl` - (Optional, Editable) Indicates whether SASL authentication is enabled for the external listener. Requires `external = true`.
+* `sasl_mechanism` - (Optional, ForceNew) The SASL mechanism.
+    * _Valid values:_ `SCRAM-SHA-256`, `SCRAM-SHA-512`
+    * _Default value:_ `SCRAM-SHA-512` (set by the cloud)
+* `super_user` - (Optional, Editable) The name of the Kafka user that is the ACL administrator of the service
+  (the Kafka `super.users`). The same [naming restrictions](paas_kafka_user.md#argument-reference) apply as for Kafka users.
+  Must name an existing user of the service, unless `super_user_password` is set.
+* `super_user_password` - (Optional, Editable) The password of `super_user`. If set, the provider manages the super user itself:
+  it creates the user before setting `super_user`, so a new service can be created with `authz = true` in one apply.
+  Supplying the password of an existing user verifies the credentials without transferring ownership.
+  Removing the password argument stops verification and preserves both the Kafka account and its ownership.
+  During rotation the provider waits for the service to report `READY` with the requested administrator
+  before deleting the previous user by its recorded ID. It never deletes users created outside this resource.
+  A manual switch preserves the original managed ID until a subsequent explicit rotation.
+  If switching administrators or deleting the previous user fails, run `terraform apply` again.
+  Finish the interrupted rotation before choosing a third administrator. This lets Terraform track the user it created.
+  To roll back a failed rotation while the original managed user still exists, restore its name
+  and run `terraform apply`. The original password can be omitted during rollback.
+  Once the service confirms the original administrator, the provider removes the replacement user it created.
+  If `super_user_password` is omitted, `super_user` must name an existing user,
+  for example, by [`aws_paas_kafka_user`](paas_kafka_user.md) in a previous apply. This argument is sensitive.
+    * _Constraints:_ Passwords cannot contain commas, square brackets, `=` or control characters, or end with a space.
+      The cloud does not change passwords of Kafka users and does not delete the super user,
+      so on an existing service the password can be changed only together with `super_user`: the provider creates the new user,
+      sets `super_user` to it and deletes the previous user if managed by this resource.
+* `tls` - (Optional) Indicates whether TLS is enabled for client and inter-broker traffic.
+  TLS can be enabled on an existing single-node service. For a service with `high_availability = true`, set it on creation:
+  the cloud does not enable TLS of an existing high availability service. Disabling TLS forces a new resource.
 * `version` - (Required) The version to install.
   The list of supported versions is available in the [user documentation][kafka-version].
+
+The `authz`, `external`, `sasl`, `sasl_mechanism`, `super_user` and `tls` arguments require the PaaS environment `paas_v4_4` or later.
+If an argument is not set, the provider keeps the value of the service. In addition, the following attribute is exported:
+
+* `mtls` - Indicates whether the internal listener on port 9092 requires client certificates. The cloud enables it
+  by default together with `tls`; ACL authorization requires it.
 
 ### Kafka options example
 
@@ -1738,6 +1781,52 @@ kafka {
   }
 }
 ```
+
+### Kafka authentication
+
+The following example creates a Kafka service with SASL/SCRAM authentication and ACL authorization in one apply.
+The provider creates the service, then the super user, and then enables authorization.
+Other users are managed by the [`aws_paas_kafka_user`](paas_kafka_user.md) resource.
+
+```terraform
+resource "random_password" "kafka_admin" {
+  length  = 32
+  special = false
+}
+
+resource "aws_paas_service" "kafka" {
+  # ...
+
+  kafka {
+    version = "3.7.0"
+
+    tls                 = true
+    external            = true
+    sasl                = true
+    authz               = true
+    super_user          = "svc_admin"
+    super_user_password = random_password.kafka_admin.result
+  }
+}
+```
+
+The dependencies between the arguments are checked when planning:
+
+* `external = true` requires `tls = true`;
+* `sasl = true` requires `external = true`;
+* `authz = true` requires `sasl = true` and `super_user`;
+* `tls` of a service with `high_availability = true` can be set only on creation;
+* when creating a service, `super_user` requires `super_user_password`, because the super user must exist before it is set.
+
+When TLS is enabled, the brokers accept client connections only over TLS. With SASL enabled, clients connect
+to the `Apache Kafka (SASL_SSL)` address of the service (see the `endpoints` attribute) using `SASL_SSL` and the
+user name and password. The client must trust the CA certificate of K2 Cloud PaaS (see the [user documentation][paas-tls]).
+
+~> **Note** Enabling or disabling `sasl` and `authz` restarts the brokers and closes the current client connections.
+All clients must switch to the new settings at the same time.
+
+-> **Note** Manage Kafka ACLs separately using `kafka-acls.sh` as the service's `super_user`.
+Run the command from a host that can reach the brokers.
 
 ## Prometheus argument reference
 
@@ -1884,6 +1973,19 @@ For `*.user` the following attribute is also exported:
 For `gitlab` the following attribute is also exported:
 
 * `external_url` - The URL for accessing GitLab.
+
+The `kafka` block also exports the following attributes.
+
+* `first_super_user_pending` - Whether the service is waiting to confirm its first administrator.
+* `managed_super_user_id` - ID of the Kafka administrator created by this resource, if any.
+* `pending_super_user_deletion_id` - ID of the previous managed Kafka administrator awaiting a successful switch or deletion.
+* `super_user_rotation_pending` - Whether the provider is waiting for the service to confirm an administrator switch.
+* `super_user_rotation_source_id` - ID of the original administrator used to verify rollback. This ID does not grant ownership.
+* `super_user_rotation_target` - Requested administrator name while a switch is pending, including switches to existing users.
+
+After resolving the cause of a failed rotation, run `terraform apply` again to complete it.
+If the new administrator is already active, the plan may show only a change to `status`.
+The provider verifies the active administrator before retrying deletion of the previous managed user.
 
 ### endpoints
 

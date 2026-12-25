@@ -24,8 +24,7 @@ import (
 )
 
 func ResourceService() *schema.Resource {
-
-	return &schema.Resource{
+	r := &schema.Resource{
 		CreateContext: resourceServiceCreate,
 		ReadContext:   resourceServiceRead,
 		UpdateContext: resourceServiceUpdate,
@@ -40,8 +39,6 @@ func ResourceService() *schema.Resource {
 			Update: schema.DefaultTimeout(60 * time.Minute),
 			Delete: schema.DefaultTimeout(15 * time.Minute),
 		},
-
-		CustomizeDiff: validateServiceConfiguration,
 
 		Schema: map[string]*schema.Schema{
 			"additional_roles": {
@@ -488,6 +485,10 @@ func ResourceService() *schema.Resource {
 			services.Redis.ServiceType():         services.Redis.ResourceSchema(),
 		},
 	}
+	r.CustomizeDiff = func(ctx context.Context, d *schema.ResourceDiff, meta interface{}) error {
+		return validateServiceConfiguration(ctx, d, meta, r)
+	}
+	return r
 }
 
 func resourceServiceCreate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
@@ -725,8 +726,24 @@ func readService(ctx context.Context, d *schema.ResourceData, meta interface{}) 
 	if serviceDatabasesManagedExternally(d, serviceType) {
 		delete(parametersMap, "database")
 	}
+	if serviceType == services.ServiceTypeKafka {
+		// Upgraded Kafka services can omit the immutable mechanism even
+		// though the backend already uses its default.
+		if parametersMap["sasl_mechanism"] == nil && kafkaSupportsSASL(aws.StringValue(service.EnvironmentVersion), parametersMap) {
+			parametersMap["sasl_mechanism"] = "SCRAM-SHA-512"
+		}
+		// A missing computed bool would become false in SDK state.
+		if _, ok := parametersMap["mtls"]; !ok && parametersMap["tls"] == true {
+			parametersMap["mtls"] = true
+		}
+		if err := refreshKafkaSuperUser(ctx, conn, d, service, parametersMap); err != nil {
+			return diag.Errorf("error reading PaaS Service (%s): %s", id, err)
+		}
+	}
 	parametersMap["class"] = service.ServiceClass
-	d.Set(serviceType, []map[string]interface{}{parametersMap})
+	if err := d.Set(serviceType, []map[string]interface{}{parametersMap}); err != nil {
+		return diag.Errorf("error setting %s service parameters: %s", serviceType, err)
+	}
 
 	rootVolumeMap := []map[string]interface{}{
 		{
@@ -915,7 +932,7 @@ func changedServiceParameters(d *schema.ResourceData, serviceType string, parame
 	return output
 }
 
-func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
+func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta interface{}) (diags diag.Diagnostics) {
 	conn := meta.(*conns.AWSClient).PaaSConn
 	id := d.Id()
 
@@ -926,6 +943,22 @@ func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta int
 	}
 
 	serviceType := manager.ServiceType()
+	var kafkaUsers map[string]string
+	passwordVerified := false
+	if serviceType == services.ServiceTypeKafka {
+		defer func() {
+			if !passwordVerified {
+				if err := discardUnverifiedKafkaPassword(d); err != nil {
+					diags = append(diags, diag.FromErr(err)...)
+				}
+			}
+		}()
+		var err error
+		kafkaUsers, err = prepareKafkaSuperUserRotation(ctx, conn, d, id)
+		if err != nil {
+			return diag.FromErr(err)
+		}
+	}
 
 	if d.HasChange("data_volume.0.size") && !d.IsNewResource() {
 		oldRaw, newRaw := d.GetChange("data_volume.0.size")
@@ -1018,9 +1051,25 @@ func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta int
 		}
 	}
 
+	// The Kafka super user must exist before super_user is set in the service parameters.
+	if serviceType == services.ServiceTypeKafka {
+		// A volume or instance update may have intervened since preparation.
+		if kafkaUsers != nil && d.HasChangesExcept(services.ServiceTypeKafka, "status") {
+			kafkaUsers = nil
+		}
+		if err := ensureKafkaSuperUser(ctx, conn, d, id, kafkaUsers); err != nil {
+			return diag.Errorf("error updating PaaS Service (%s): %s", id, err)
+		}
+		passwordVerified = true
+	}
+
 	parametersMap := serviceParametersFromResourceData(d, serviceType)
 
-	if d.HasChange(serviceType) && (!d.IsNewResource() || manager.HasDeferredParameters(parametersMap)) {
+	// A Kafka super user password set for an existing user (for example, after import) is applied
+	// to the user above and is not a service parameter.
+	skipParameters := serviceType == services.ServiceTypeKafka && kafkaOnlySuperUserPasswordChanged(d)
+
+	if d.HasChange(serviceType) && !skipParameters && (!d.IsNewResource() || manager.HasDeferredParameters(parametersMap)) {
 		input := &paas.ModifyServiceParametersInput{
 			ServiceId: aws.String(id),
 		}
@@ -1030,6 +1079,13 @@ func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta int
 			manager.ExpandServiceParameters(parametersMap),
 		)
 
+		// PUT defaults omitted mtls to true. Preserve the existing listener
+		// setting only when TLS was already enabled before this update.
+		if serviceType == services.ServiceTypeKafka && !d.IsNewResource() && input.Parameters["tls"] == true && !d.HasChange("kafka.0.tls") {
+			if mtls, ok := d.GetOkExists("kafka.0.mtls"); ok {
+				input.Parameters["mtls"] = mtls
+			}
+		}
 		var err error
 		modified := true
 		if serviceType == services.ServiceTypePostgreSQL {
@@ -1060,10 +1116,14 @@ func resourceServiceUpdate(ctx context.Context, d *schema.ResourceData, meta int
 		}
 
 		if modified {
-			_, err = waitServiceUpdated(ctx, conn, id, d.Timeout(schema.TimeoutUpdate))
-
+			updated, err := waitServiceUpdated(ctx, conn, id, d.Timeout(schema.TimeoutUpdate))
 			if err != nil {
 				return diag.Errorf("error waiting for PaaS Service (%s) parameters to update: %s", id, err)
+			}
+			if serviceType == services.ServiceTypeKafka {
+				if err := finishKafkaSuperUserRotation(ctx, conn, d, id, updated); err != nil {
+					return diag.FromErr(err)
+				}
 			}
 		}
 	}
