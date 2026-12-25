@@ -57,6 +57,23 @@ func statusCluster(conn *eks.EKS, name string) resource.StateRefreshFunc {
 	}
 }
 
+func statusClusterControlPlaneTier(conn *eks.EKS, name, tier string) resource.StateRefreshFunc {
+	return func() (interface{}, string, error) {
+		output, status, err := statusCluster(conn, name)()
+		if err != nil {
+			return output, status, err
+		}
+
+		// READY can still describe the previous tier before the resize starts.
+		if cluster, ok := output.(*eks.Cluster); ok && status == eks.ClusterStatusReady &&
+			(cluster.ControlPlaneScalingConfig == nil || aws.StringValue(cluster.ControlPlaneScalingConfig.Tier) != tier) {
+			return output, clusterStatusModifying, nil
+		}
+
+		return output, status, nil
+	}
+}
+
 func statusClusterUpdate(conn *eks.EKS, name, id string) resource.StateRefreshFunc {
 	return func() (interface{}, string, error) {
 		output, err := FindClusterUpdateByNameAndID(conn, name, id)
