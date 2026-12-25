@@ -1,5 +1,19 @@
 ## 26.4.0 (Unreleased)
 
+FEATURES:
+
+* **New Resource:** `aws_paas_kafka_user` ([#248](https://github.com/C2Devel/terraform-provider-rockitcloud/pull/248))
+
+ENHANCEMENTS:
+
+* data-source/aws_paas_service: Expose Kafka authentication settings and the `super_user` name ([#248](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/248))
+* resource/aws_paas_service, resource/aws_paas_pgsql_database: Allow `pg_stat_statements` in the `extensions` list for PostgreSQL databases ([#248](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/248))
+* resource/aws_paas_service: Support TLS, the external listener, SASL/SCRAM authentication, ACL authorization and super user rotation in the `kafka` block ([#248](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/248))
+
+BUG FIXES:
+
+* resource/aws_paas_service: Preserve Kafka authentication settings when updating other service parameters ([#248](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/248))
+
 ## 26.3.0 (December 08, 2026)
 
 NOTES:
