@@ -2,6 +2,8 @@
 
 ENHANCEMENTS:
 
+* data-source/aws_route_table: support `associations.gateway_id` attribute ([#246](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/246))
+* resource/aws_nat_gateway, data-source/aws_nat_gateway: add `route_table_id` attribute ([#246](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/246))
 * resource/aws_security_group, resource/aws_default_security_group: require `from_port` and `to_port` of `ingress` and `egress` rules to be `0` for protocols other than `icmp`, `tcp` and `udp` instead of showing changes on every plan ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
 
 BUG FIXES:
