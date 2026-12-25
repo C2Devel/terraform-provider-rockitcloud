@@ -33,6 +33,7 @@ In addition to all arguments above, the following attributes are exported:
 * `arn` - EKS node group ID.
 * `disk_size` - Volume size in GiB for worker nodes.
 * `id` - EKS cluster name and EKS node group name separated by a colon (`:`).
+* `image_id` - (String) The ID of the custom image configured for the worker nodes, if any.
 * `instance_types` - Set of instance types associated with the EKS node group.
 * `labels` - Key-value map of Kubernetes labels. Only labels that are applied with the EKS API are managed by this argument. Other Kubernetes labels applied to the EKS node group will not be managed.
 * `remote_access` - Configuration block with remote access settings.

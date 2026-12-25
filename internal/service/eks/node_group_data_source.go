@@ -33,6 +33,10 @@ func DataSourceNodeGroup() *schema.Resource {
 				Type:     schema.TypeInt,
 				Computed: true,
 			},
+			"image_id": {
+				Type:     schema.TypeString,
+				Computed: true,
+			},
 			"instance_types": {
 				Type:     schema.TypeList,
 				Computed: true,
@@ -174,6 +178,9 @@ func dataSourceNodeGroupRead(ctx context.Context, d *schema.ResourceData, meta i
 	d.Set("arn", nodeGroup.NodegroupArn)
 	d.Set("cluster_name", nodeGroup.ClusterName)
 	d.Set("disk_size", nodeGroup.DiskSize)
+	if err := d.Set("image_id", aws.StringValue(nodeGroup.ImageId)); err != nil {
+		return diag.Errorf("error setting image_id: %s", err)
+	}
 	d.Set("instance_types", nodeGroup.InstanceTypes)
 	d.Set("labels", nodeGroup.Labels)
 	d.Set("node_group_name", nodeGroup.NodegroupName)

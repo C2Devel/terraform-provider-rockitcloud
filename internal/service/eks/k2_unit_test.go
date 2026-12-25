@@ -2,6 +2,7 @@ package eks
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go/aws/session"
 	"github.com/aws/aws-sdk-go/service/eks"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-provider-aws/internal/conns"
 )
 
 func TestResourceClusterK2Schema(t *testing.T) {
@@ -501,5 +503,137 @@ func TestNodegroupUpdateFallbackWaitsForRequestedDesiredSize(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&describes); got < 2 {
 		t.Fatalf("fallback waiter returned on the stale desired size after %d describes", got)
+	}
+}
+
+func TestNodeGroupCustomImageSchema(t *testing.T) {
+	field := ResourceNodeGroup().Schema["image_id"]
+	if !field.Optional || !field.ForceNew || field.Computed {
+		t.Fatal("image_id must be optional and require replacement when changed")
+	}
+	for _, value := range []string{"cmi-1234ABCD", "cmi-00000000"} {
+		if _, errors := field.ValidateFunc(value, "image_id"); len(errors) != 0 {
+			t.Fatalf("valid image ID %q rejected: %v", value, errors)
+		}
+	}
+	for _, value := range []string{"", "ami-1234ABCD", "cmi-1234567Z", "cmi-1234abcd"} {
+		if _, errors := field.ValidateFunc(value, "image_id"); len(errors) == 0 {
+			t.Fatalf("invalid image ID %q accepted", value)
+		}
+	}
+	if field := DataSourceNodeGroup().Schema["image_id"]; !field.Computed || field.Optional {
+		t.Fatal("data source image_id must be computed-only")
+	}
+}
+
+func TestNodeGroupCustomImageRead(t *testing.T) {
+	for _, dataSource := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dataSource=%v", dataSource), func(t *testing.T) {
+			const imageID = "cmi-1234ABCD"
+			var hasImage atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				nodegroup := map[string]interface{}{
+					"clusterName": "cluster", "nodegroupName": "workers", "status": "ACTIVE",
+				}
+				if hasImage.Load() {
+					nodegroup["imageId"] = imageID
+				}
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(map[string]interface{}{"nodegroup": nodegroup})
+			}))
+			defer server.Close()
+			conn := eks.New(session.Must(session.NewSession(&aws.Config{
+				Region: aws.String("test"), Endpoint: aws.String(server.URL),
+				Credentials: credentials.NewStaticCredentials("test", "test", ""),
+			})))
+			meta := &conns.AWSClient{EKSConn: conn}
+			resource := ResourceNodeGroup()
+			if dataSource {
+				resource = DataSourceNodeGroup()
+			}
+			d := schema.TestResourceDataRaw(t, resource.Schema, map[string]interface{}{
+				"cluster_name": "cluster", "node_group_name": "workers",
+			})
+			d.SetId("cluster:workers")
+			for _, selected := range []string{imageID, ""} {
+				hasImage.Store(selected != "")
+				if diagnostics := resource.ReadContext(context.Background(), d, meta); diagnostics.HasError() {
+					t.Fatal(diagnostics)
+				}
+				if got := d.Get("image_id"); got != selected {
+					t.Fatalf("image_id state = %v, want %q", got, selected)
+				}
+			}
+		})
+	}
+}
+
+func TestNodeGroupCustomImageCreate(t *testing.T) {
+	const imageID = "cmi-1234ABCD"
+	for _, selected := range []string{"", imageID} {
+		t.Run(fmt.Sprintf("customImage=%v", selected != ""), func(t *testing.T) {
+			var creates atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodPost:
+					creates.Add(1)
+					var body map[string]json.RawMessage
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Errorf("decoding CreateNodegroup: %v", err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					value, present := body["imageId"]
+					if selected == "" && present {
+						t.Errorf("CreateNodegroup sent imageId without a selection: %s", value)
+					}
+					if selected != "" {
+						var sent string
+						if err := json.Unmarshal(value, &sent); err != nil || sent != selected {
+							t.Errorf("CreateNodegroup imageId = %s, want %q", value, selected)
+						}
+					}
+				case http.MethodGet:
+				default:
+					t.Errorf("unexpected method %s", r.Method)
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+
+				w.Header().Set("Content-Type", "application/json")
+				nodegroup := map[string]string{
+					"clusterName": "cluster", "nodegroupName": "workers", "status": eks.NodegroupStatusActive,
+				}
+				if selected != "" {
+					nodegroup["imageId"] = selected
+				}
+				if err := json.NewEncoder(w).Encode(map[string]interface{}{"nodegroup": nodegroup}); err != nil {
+					t.Errorf("encoding nodegroup: %v", err)
+				}
+			}))
+			defer server.Close()
+
+			conn := eks.New(session.Must(session.NewSession(&aws.Config{
+				Region: aws.String("test"), Endpoint: aws.String(server.URL),
+				Credentials: credentials.NewStaticCredentials("test", "test", ""),
+			})))
+			meta := &conns.AWSClient{EKSConn: conn}
+			resource := ResourceNodeGroup()
+			config := map[string]interface{}{
+				"cluster_name":    "cluster",
+				"node_group_name": "workers",
+				"subnet_ids":      []interface{}{"subnet-1234ABCD"},
+			}
+			if selected != "" {
+				config["image_id"] = selected
+			}
+			d := schema.TestResourceDataRaw(t, resource.Schema, config)
+			if diagnostics := resource.CreateContext(context.Background(), d, meta); diagnostics.HasError() {
+				t.Fatal(diagnostics)
+			}
+			if got := creates.Load(); got != 1 {
+				t.Fatalf("got %d CreateNodegroup requests, want 1", got)
+			}
+		})
 	}
 }

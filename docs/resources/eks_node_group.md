@@ -146,6 +146,9 @@ The following arguments are optional:
     * _Valid values:_ `ON_DEMAND`
 * `disk_size` - (Optional) Disk size in GiB for worker nodes. Terraform will only perform drift detection if a configuration value is provided.
     * _Default value:_ `20`
+* `image_id` - (Optional, Forces new resource, String) The ID of the custom image to use for worker nodes in the EKS node group.
+    * _Constraints:_ The `cmi-` prefix followed by eight uppercase hexadecimal digits
+    * _Example:_ `cmi-1234ABCD`
 * `labels` - (Optional) Key-value map of Kubernetes labels. Only labels that are applied with the EKS API are managed by this argument. Other Kubernetes labels applied to the EKS node group will not be managed.
 * `node_group_name` - (Optional) Name of the EKS node group. If omitted, Terraform will assign a random, unique name. Conflicts with `node_group_name_prefix`.
 * `node_group_name_prefix` - (Optional) Creates a unique name beginning with the specified prefix. Conflicts with `node_group_name`.
@@ -219,8 +222,34 @@ The `timeouts` block allows you to specify [timeouts] for certain actions:
 
 ## Import
 
-EKS node groups can be imported using the `cluster_name` and `node_group_name` separated by a colon (`:`), e.g.,
+EKS node groups can be imported using an ID in the form `cluster_name:node_group_name`, for example:
 
 ```
 $ terraform import aws_eks_node_group.my_node_group my_cluster:my_node_group
+```
+
+### Importing a node group with a custom image
+
+After importing the node group, run `terraform state show aws_eks_node_group.my_node_group` to find the imported `image_id`.
+Set `image_id` to that same value in the resource configuration before running the next plan.
+
+!> **Warning** If you omit `image_id` from the configuration of a node group imported with a custom image, Terraform may plan to replace the node group.
+
+The following configuration shows an imported node group with the custom image `cmi-1234ABCD`.
+Use the values from your imported node group for the other arguments as well.
+
+```terraform
+resource "aws_eks_node_group" "my_node_group" {
+  cluster_name    = "my_cluster"
+  image_id        = "cmi-1234ABCD"
+  instance_types  = ["c5.large"]
+  node_group_name = "my_node_group"
+  subnet_ids      = ["subnet-1234ABCD"]
+
+  scaling_config {
+    desired_size = 1
+    max_size     = 1
+    min_size     = 1
+  }
+}
 ```
