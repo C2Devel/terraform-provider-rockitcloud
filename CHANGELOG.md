@@ -1,5 +1,15 @@
 ## 26.4.0 (Unreleased)
 
+ENHANCEMENTS:
+
+* resource/aws_security_group, resource/aws_default_security_group: require `from_port` and `to_port` of `ingress` and `egress` rules to be `0` for protocols other than `icmp`, `tcp` and `udp` instead of showing changes on every plan ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
+
+BUG FIXES:
+
+* resource/aws_security_group_rule: fix creation timing out with `Error finding matching security group rule` when several CIDR blocks are specified ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
+* resource/aws_security_group_rule: fix import failing with `InvalidGroupId.Malformed` for security group IDs with uppercase letters ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
+* resource/aws_security_group_rule: ignore `from_port` and `to_port` for protocols other than `icmp`, `tcp` and `udp` instead of timing out on creation with `Error finding matching security group rule` ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
+
 ## 26.3.1 (December 25, 2026)
 
 FEATURES:
