@@ -37,6 +37,7 @@ func TestAccVPCNATGateway_basic(t *testing.T) {
 					resource.TestCheckResourceAttr(resourceName, "availability_mode", "regional"),
 					resource.TestCheckResourceAttr(resourceName, "auto_provision_zones", "disabled"),
 					resource.TestCheckResourceAttr(resourceName, "connectivity_type", "public"),
+					resource.TestMatchResourceAttr(resourceName, "route_table_id", regexp.MustCompile(`^rtb-`)),
 					resource.TestCheckResourceAttrPair(resourceName, "vpc_id", "aws_vpc.test", "id"),
 					resource.TestCheckResourceAttr(resourceName, "availability_zone_addresses.#", "1"),
 					resource.TestCheckTypeSetElemAttrPair(resourceName, "availability_zone_addresses.*.allocation_id", "aws_eip.test", "id"),
@@ -218,6 +219,68 @@ func TestAccVPCNATGateway_tags(t *testing.T) {
 					resource.TestCheckResourceAttr(resourceName, "tags.%", "1"),
 					resource.TestCheckResourceAttr(resourceName, "tags.key2", "value2"),
 				),
+			},
+		},
+	})
+}
+
+func TestAccVPCNATGateway_routeTable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping long-running test in short mode")
+	}
+
+	var natGateway ec2.NatGateway
+	var eniRoute, tgwRoute ec2.Route
+	resourceName := "aws_nat_gateway.test"
+	dataSourceName := "data.aws_route_table.test"
+	eniRouteResourceName := "aws_route.eni"
+	tgwRouteResourceName := "aws_route.tgw"
+	rName := sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)
+	eniDestinationCidr := "10.0.200.0/24"
+	tgwDestinationCidr := "192.168.0.0/16"
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:          func() { acctest.PreCheck(t) },
+		ErrorCheck:        acctest.ErrorCheck(t, ec2.EndpointsID),
+		ProviderFactories: acctest.ProviderFactories,
+		CheckDestroy:      testAccCheckNATGatewayDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccNATGatewayConfigRouteTable(rName, eniDestinationCidr, tgwDestinationCidr),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					testAccCheckNATGatewayExists(resourceName, &natGateway),
+					testAccCheckRouteExists(eniRouteResourceName, &eniRoute),
+					testAccCheckRouteExists(tgwRouteResourceName, &tgwRoute),
+					resource.TestCheckResourceAttrPair(eniRouteResourceName, "route_table_id", resourceName, "route_table_id"),
+					resource.TestCheckResourceAttrPair(eniRouteResourceName, "network_interface_id", "aws_network_interface.test", "id"),
+					resource.TestCheckResourceAttrPair(tgwRouteResourceName, "route_table_id", resourceName, "route_table_id"),
+					resource.TestCheckResourceAttrPair(tgwRouteResourceName, "transit_gateway_id", "aws_ec2_transit_gateway.test", "id"),
+					resource.TestCheckResourceAttrPair(dataSourceName, "id", resourceName, "route_table_id"),
+					resource.TestCheckResourceAttrPair(dataSourceName, "vpc_id", "aws_vpc.test", "id"),
+					resource.TestCheckResourceAttr(dataSourceName, "associations.#", "1"),
+					resource.TestCheckResourceAttrPair(dataSourceName, "associations.0.gateway_id", resourceName, "id"),
+					resource.TestCheckResourceAttr(dataSourceName, "associations.0.main", "false"),
+					// local route is not exported by data source
+					resource.TestCheckResourceAttr(dataSourceName, "routes.#", "3"),
+					resource.TestCheckTypeSetElemNestedAttrs(dataSourceName, "routes.*", map[string]string{
+						"cidr_block": "0.0.0.0/0",
+					}),
+					resource.TestCheckTypeSetElemAttrPair(dataSourceName, "routes.*.gateway_id", "aws_internet_gateway.test", "id"),
+					resource.TestCheckTypeSetElemNestedAttrs(dataSourceName, "routes.*", map[string]string{
+						"cidr_block": eniDestinationCidr,
+					}),
+					resource.TestCheckTypeSetElemAttrPair(dataSourceName, "routes.*.network_interface_id", "aws_network_interface.test", "id"),
+					resource.TestCheckTypeSetElemNestedAttrs(dataSourceName, "routes.*", map[string]string{
+						"cidr_block": tgwDestinationCidr,
+					}),
+					resource.TestCheckTypeSetElemAttrPair(dataSourceName, "routes.*.transit_gateway_id", "aws_ec2_transit_gateway.test", "id"),
+				),
+			},
+			{
+				ResourceName:      tgwRouteResourceName,
+				ImportState:       true,
+				ImportStateIdFunc: testAccRouteImportStateIdFunc(tgwRouteResourceName),
+				ImportStateVerify: true,
 			},
 		},
 	})
@@ -502,4 +565,60 @@ resource "aws_route" "test" {
   nat_gateway_id         = aws_nat_gateway.test.id
 }
 `, rName, destinationCidr))
+}
+
+func testAccNATGatewayConfigRouteTable(rName, eniDestinationCidr, tgwDestinationCidr string) string {
+	return acctest.ConfigCompose(testAccNATGatewayConfig(rName), fmt.Sprintf(`
+resource "aws_subnet" "test" {
+  availability_zone = data.aws_availability_zones.available.names[0]
+  cidr_block        = "10.0.1.0/24"
+  vpc_id            = aws_vpc.test.id
+
+  tags = {
+    Name = %[1]q
+  }
+}
+
+resource "aws_network_interface" "test" {
+  subnet_id = aws_subnet.test.id
+
+  tags = {
+    Name = %[1]q
+  }
+}
+
+resource "aws_ec2_transit_gateway" "test" {
+  tags = {
+    Name = %[1]q
+  }
+}
+
+resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
+  subnet_ids         = [aws_subnet.test.id]
+  transit_gateway_id = aws_ec2_transit_gateway.test.id
+  vpc_id             = aws_vpc.test.id
+
+  tags = {
+    Name = %[1]q
+  }
+}
+
+resource "aws_route" "eni" {
+  route_table_id         = aws_nat_gateway.test.route_table_id
+  destination_cidr_block = %[2]q
+  network_interface_id   = aws_network_interface.test.id
+}
+
+resource "aws_route" "tgw" {
+  route_table_id         = aws_nat_gateway.test.route_table_id
+  destination_cidr_block = %[3]q
+  transit_gateway_id     = aws_ec2_transit_gateway_vpc_attachment.test.transit_gateway_id
+}
+
+data "aws_route_table" "test" {
+  route_table_id = aws_nat_gateway.test.route_table_id
+
+  depends_on = [aws_route.eni, aws_route.tgw]
+}
+`, rName, eniDestinationCidr, tgwDestinationCidr))
 }

@@ -35,6 +35,10 @@ func DataSourceNATGateway() *schema.Resource {
 				Computed: true,
 			},
 			"nat_gateway_addresses": natGatewayAddressesSchema(),
+			"route_table_id": {
+				Type:     schema.TypeString,
+				Computed: true,
+			},
 			"state": {
 				Type:     schema.TypeString,
 				Optional: true,
@@ -91,6 +95,7 @@ func dataSourceNATGatewayRead(d *schema.ResourceData, meta interface{}) error {
 	d.Set("auto_provision_zones", ngw.AutoProvisionZones)
 	d.Set("availability_mode", ngw.AvailabilityMode)
 	d.Set("connectivity_type", ngw.ConnectivityType)
+	d.Set("route_table_id", ngw.RouteTableId)
 	d.Set("state", ngw.State)
 	d.Set("vpc_id", ngw.VpcId)
 

@@ -13,10 +13,22 @@ description: |-
 Manages a regional NAT gateway.
 A regional NAT gateway is a single NAT gateway that works across all availability zones in your VPC.
 
--> **Note** Only one NAT gateway in the `pending` or `available` state is allowed for each VPC.
+~> **Note** Only one NAT gateway in the `pending` or `available` state is allowed for each VPC.
 
 ~> **Important** The VPC must have an attached internet gateway.
 It's recommended to specify it as an explicit dependency via `depends_on`.
+
+~> **Note** Each NAT gateway has its own route table, which is created and deleted together with the NAT gateway.
+
+You can add routes to this route table using the [`aws_route`](route.md) resource with the following constraints:
+
+* The local route of the VPC and the default route to the internet gateway cannot be changed or deleted.
+* A route can target only a network interface or a transit gateway.
+* A route to a part of the CIDR block of the VPC can target only a network interface.
+* A route outside the CIDR block of the VPC must lead to a private network (`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`).
+* A route cannot lead to the CIDR block of a subnet or a part of it.
+* The route table cannot be associated with subnets, set as the main route table or deleted.
+* Route propagation cannot be enabled for the route table.
 
 ## Example usage
 
@@ -79,6 +91,92 @@ resource "aws_route" "default_route" {
 }
 ```
 
+### Specific example: internet access for a VPC via a NAT gateway in another VPC
+
+The following example provides internet access to the `spoke` VPC via the NAT gateway of the `egress` VPC.
+The VPCs are connected by a transit gateway.
+Traffic from the `spoke` VPC is routed to the transit gateway and then to the attachment of the `egress` VPC.
+The main route table of the `egress` VPC routes it to the NAT gateway.
+Return traffic is routed to the transit gateway by the route table of the NAT gateway.
+
+```terraform
+resource "aws_vpc" "egress" {
+  cidr_block = "10.0.0.0/16"
+}
+
+resource "aws_internet_gateway" "igw" {
+  vpc_id = aws_vpc.egress.id
+}
+
+resource "aws_subnet" "egress" {
+  vpc_id            = aws_vpc.egress.id
+  cidr_block        = "10.0.1.0/24"
+  availability_zone = "ru-msk-vol51"
+}
+
+resource "aws_nat_gateway" "example" {
+  vpc_id = aws_vpc.egress.id
+
+  depends_on = [aws_internet_gateway.igw]
+}
+
+resource "aws_route" "egress_default_route" {
+  route_table_id         = aws_vpc.egress.main_route_table_id
+  destination_cidr_block = "0.0.0.0/0"
+  nat_gateway_id         = aws_nat_gateway.example.id
+}
+
+resource "aws_vpc" "spoke" {
+  cidr_block = "10.1.0.0/16"
+}
+
+resource "aws_subnet" "spoke" {
+  vpc_id            = aws_vpc.spoke.id
+  cidr_block        = "10.1.1.0/24"
+  availability_zone = "ru-msk-vol51"
+}
+
+resource "aws_ec2_transit_gateway" "tgw" {}
+
+resource "aws_ec2_transit_gateway_vpc_attachment" "egress" {
+  subnet_ids         = [aws_subnet.egress.id]
+  transit_gateway_id = aws_ec2_transit_gateway.tgw.id
+  vpc_id             = aws_vpc.egress.id
+
+  tags = {
+    Name = "tf-egress-attachment"
+  }
+}
+
+resource "aws_ec2_transit_gateway_vpc_attachment" "spoke" {
+  subnet_ids         = [aws_subnet.spoke.id]
+  transit_gateway_id = aws_ec2_transit_gateway.tgw.id
+  vpc_id             = aws_vpc.spoke.id
+
+  tags = {
+    Name = "tf-spoke-attachment"
+  }
+}
+
+resource "aws_ec2_transit_gateway_route" "default_route" {
+  destination_cidr_block         = "0.0.0.0/0"
+  transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.egress.id
+  transit_gateway_route_table_id = aws_ec2_transit_gateway.tgw.association_default_route_table_id
+}
+
+resource "aws_route" "spoke_default_route" {
+  route_table_id         = aws_vpc.spoke.main_route_table_id
+  destination_cidr_block = "0.0.0.0/0"
+  transit_gateway_id     = aws_ec2_transit_gateway_vpc_attachment.spoke.transit_gateway_id
+}
+
+resource "aws_route" "return_route" {
+  route_table_id         = aws_nat_gateway.example.route_table_id
+  destination_cidr_block = aws_vpc.spoke.cidr_block
+  transit_gateway_id     = aws_ec2_transit_gateway_vpc_attachment.egress.transit_gateway_id
+}
+```
+
 ## Argument reference
 
 The following arguments are required:
@@ -114,6 +212,7 @@ In addition to all arguments above, the following attributes are exported:
     * _Valid values:_ `disabled`, `enabled`
 * `id` - (String) The ID of the NAT gateway.
 * `nat_gateway_addresses` - ([Block](#nat_gateway_addresses)) The set of addresses of the NAT gateway.
+* `route_table_id` - (String) The ID of the route table of the NAT gateway.
 * `tags_all` - (Map of strings) Key-value pairs assigned to the resource, including any tags inherited from the [`default_tags` configuration block][default-tags] if used within a provider configuration.
 
 ### nat_gateway_addresses

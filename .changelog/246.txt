@@ -1,0 +1,7 @@
+```release-note:enhancement
+resource/aws_nat_gateway, data-source/aws_nat_gateway: add `route_table_id` attribute
+```
+
+```release-note:enhancement
+data-source/aws_route_table: support `associations.gateway_id` attribute
+```
