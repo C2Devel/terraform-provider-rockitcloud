@@ -131,6 +131,42 @@ func TestAccSecretsManagerSecretVersion_versionStages(t *testing.T) {
 	})
 }
 
+func TestAccSecretsManagerSecretVersion_versionStagesMove(t *testing.T) {
+	var versionA, versionB secretsmanager.GetSecretValueOutput
+	rName := sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)
+	resourceNameA := "aws_secretsmanager_secret_version.test"
+	resourceNameB := "aws_secretsmanager_secret_version.test2"
+
+	resource.ParallelTest(t, resource.TestCase{
+		PreCheck:          func() { acctest.PreCheck(t); testAccPreCheck(t) },
+		ErrorCheck:        acctest.ErrorCheck(t, secretsmanager.EndpointsID),
+		ProviderFactories: acctest.ProviderFactories,
+		CheckDestroy:      testAccCheckSecretVersionDestroy,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccSecretVersionConfig_VersionStages_Move_Initial(rName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckSecretVersionExists(resourceNameA, &versionA),
+					testAccCheckSecretVersionExists(resourceNameB, &versionB),
+					testAccCheckSecretVersionStage(&versionA, "one", true),
+					testAccCheckSecretVersionStage(&versionB, "two", true),
+				),
+			},
+			{
+				Config: testAccSecretVersionConfig_VersionStages_Move_Updated(rName),
+				Check: resource.ComposeTestCheckFunc(
+					testAccCheckSecretVersionExists(resourceNameA, &versionA),
+					testAccCheckSecretVersionExists(resourceNameB, &versionB),
+					testAccCheckSecretVersionStage(&versionA, "one", false),
+					testAccCheckSecretVersionStage(&versionA, "three", true),
+					testAccCheckSecretVersionStage(&versionB, "one", true),
+					testAccCheckSecretVersionStage(&versionB, "two", true),
+				),
+			},
+		},
+	})
+}
+
 func testAccCheckSecretVersionDestroy(s *terraform.State) error {
 	conn := acctest.Provider.Meta().(*conns.AWSClient).SecretsManagerConn
 
@@ -155,7 +191,7 @@ func testAccCheckSecretVersionDestroy(s *terraform.State) error {
 			if tfawserr.ErrCodeEquals(err, secretsmanager.ErrCodeResourceNotFoundException) {
 				return nil
 			}
-			if tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "was deleted") || tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "was marked for deletion") {
+			if tfawserr.ErrMessageContains(err, secretsmanager.ErrCodeInvalidRequestException, "is pending deletion") {
 				return nil
 			}
 			return err
@@ -284,4 +320,69 @@ resource "aws_secretsmanager_secret_version" "test" {
   version_stages = ["one", "two", "AWSCURRENT"]
 }
 `, rName)
+}
+
+func testAccSecretVersionConfig_VersionStages_Move_Initial(rName string) string {
+	return fmt.Sprintf(`
+resource "aws_secretsmanager_secret" "test" {
+  name = "%s"
+}
+
+resource "aws_secretsmanager_secret_version" "test2" {
+  secret_id     = aws_secretsmanager_secret.test.id
+  secret_string = "second"
+
+  version_stages = ["two", "AWSCURRENT"]
+}
+
+resource "aws_secretsmanager_secret_version" "test" {
+  secret_id     = aws_secretsmanager_secret.test.id
+  secret_string = "first"
+
+  version_stages = ["one"]
+
+  depends_on = [aws_secretsmanager_secret_version.test2]
+}
+`, rName)
+}
+
+func testAccSecretVersionConfig_VersionStages_Move_Updated(rName string) string {
+	return fmt.Sprintf(`
+resource "aws_secretsmanager_secret" "test" {
+  name = "%s"
+}
+
+resource "aws_secretsmanager_secret_version" "test2" {
+  secret_id     = aws_secretsmanager_secret.test.id
+  secret_string = "second"
+
+  version_stages = ["one", "two", "AWSCURRENT"]
+
+  depends_on = [aws_secretsmanager_secret_version.test]
+}
+
+resource "aws_secretsmanager_secret_version" "test" {
+  secret_id     = aws_secretsmanager_secret.test.id
+  secret_string = "first"
+
+  version_stages = ["three"]
+}
+`, rName)
+}
+
+func testAccCheckSecretVersionStage(version *secretsmanager.GetSecretValueOutput, stage string, present bool) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		for _, v := range version.VersionStages {
+			if aws.StringValue(v) == stage {
+				if present {
+					return nil
+				}
+				return fmt.Errorf("stage %q unexpectedly present", stage)
+			}
+		}
+		if present {
+			return fmt.Errorf("stage %q not found", stage)
+		}
+		return nil
+	}
 }

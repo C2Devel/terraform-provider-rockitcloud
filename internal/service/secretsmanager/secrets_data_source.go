@@ -6,24 +6,61 @@ import (
 	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/service/secretsmanager"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	"github.com/hashicorp/terraform-provider-aws/internal/conns"
-	"github.com/hashicorp/terraform-provider-aws/internal/generate/namevaluesfilters"
+	// "github.com/hashicorp/terraform-provider-aws/internal/generate/namevaluesfilters"
 )
 
 func DataSourceSecrets() *schema.Resource {
 	return &schema.Resource{
 		Read: dataSourceSecretsRead,
 		Schema: map[string]*schema.Schema{
+			// "filter": {
+			// 	Type:     schema.TypeSet,
+			// 	Optional: true,
+			// 	Elem: &schema.Resource{
+			// 		Schema: map[string]*schema.Schema{
+			// 			"name": {
+			// 				Type:     schema.TypeString,
+			// 				Required: true,
+			// 				ValidateFunc: validation.StringInSlice([]string{
+			// 					"description",
+			// 					"name",
+			// 					"all",
+			// 				}, false),
+			// 			},
+			// 			"values": {
+			// 				Type:     schema.TypeSet,
+			// 				Required: true,
+			// 				Elem:     &schema.Schema{Type: schema.TypeString},
+			// 			},
+			// 		},
+			// 	},
+			// },
+			"include_planned_deletion": {
+				Type:     schema.TypeBool,
+				Optional: true,
+				Default:  false,
+			},
 			"arns": {
 				Type:     schema.TypeSet,
 				Computed: true,
 				Elem:     &schema.Schema{Type: schema.TypeString},
 			},
-			"filter": namevaluesfilters.Schema(),
 			"names": {
 				Type:     schema.TypeSet,
 				Computed: true,
 				Elem:     &schema.Schema{Type: schema.TypeString},
+			},
+			"sort_by": {
+				Type:     schema.TypeString,
+				Optional: true,
+				ValidateFunc: validation.StringInSlice([]string{
+					"created-date",
+					"last-accessed-date",
+					"last-changed-date",
+					"name",
+				}, false),
 			},
 		},
 	}
@@ -34,8 +71,16 @@ func dataSourceSecretsRead(d *schema.ResourceData, meta interface{}) error {
 
 	input := &secretsmanager.ListSecretsInput{}
 
-	if v, ok := d.GetOk("filter"); ok {
-		input.Filters = namevaluesfilters.New(v.(*schema.Set)).SecretsmanagerFilters()
+	// if v, ok := d.GetOk("filter"); ok {
+	// 	input.Filters = namevaluesfilters.New(v.(*schema.Set)).SecretsmanagerFilters()
+	// }
+
+	if v, ok := d.GetOk("include_planned_deletion"); ok {
+		input.IncludePlannedDeletion = aws.Bool(v.(bool))
+	}
+
+	if v, ok := d.GetOk("sort_by"); ok {
+		input.SortBy = aws.String(v.(string))
 	}
 
 	var results []*secretsmanager.SecretListEntry

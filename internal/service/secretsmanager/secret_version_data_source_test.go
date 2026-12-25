@@ -89,7 +89,7 @@ func testAccSecretVersionCheckDataSource(datasourceName, resourceName string) re
 		}
 
 		attrNames := []string{
-			"secret_value",
+			"secret_string",
 			"version_stages.#",
 		}
 
