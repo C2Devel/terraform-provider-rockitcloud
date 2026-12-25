@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -234,6 +235,88 @@ func TestExpandIPPerms_NegOneProtocol(t *testing.T) {
 	_, expandErr := ExpandIPPerms(securityGroups, errorCase)
 	if expandErr == nil {
 		t.Fatal("ExpandIPPerms should have errored!")
+	}
+}
+
+func TestExpandIPPerms_protocolWithoutPorts(t *testing.T) {
+	t.Parallel()
+
+	group := &ec2.SecurityGroup{
+		GroupId: aws.String("sg-11111"),
+		VpcId:   aws.String("vpc-11111"),
+	}
+
+	cases := []struct {
+		protocol string
+		fromPort int
+		toPort   int
+		wantErr  bool
+	}{
+		{protocol: "47", fromPort: 0, toPort: 0},
+		{protocol: "47", fromPort: 10, toPort: 20, wantErr: true},
+		{protocol: "all", fromPort: 0, toPort: 65535, wantErr: true},
+		{protocol: "-1", fromPort: 0, toPort: 0},
+		{protocol: "6", fromPort: 10, toPort: 20},
+		{protocol: "icmp", fromPort: 8, toPort: 0},
+		{protocol: "58", fromPort: -1, toPort: -1},
+		{protocol: "ipv6-icmp", fromPort: -1, toPort: -1},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(fmt.Sprintf("%s_%d_%d", tc.protocol, tc.fromPort, tc.toPort), func(t *testing.T) {
+			t.Parallel()
+
+			configured := []interface{}{
+				map[string]interface{}{
+					"protocol":    tc.protocol,
+					"from_port":   tc.fromPort,
+					"to_port":     tc.toPort,
+					"cidr_blocks": []interface{}{"10.0.0.0/8"},
+				},
+			}
+
+			_, err := ExpandIPPerms(group, configured)
+			if tc.wantErr && err == nil {
+				t.Errorf("protocol %q ports %d-%d: expected error", tc.protocol, tc.fromPort, tc.toPort)
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("protocol %q ports %d-%d: unexpected error: %s", tc.protocol, tc.fromPort, tc.toPort, err)
+			}
+		})
+	}
+}
+
+func TestProtocolHasPorts(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		protocol string
+		hasPorts bool
+	}{
+		{protocol: "tcp", hasPorts: true},
+		{protocol: "6", hasPorts: true},
+		{protocol: "UDP", hasPorts: true},
+		{protocol: "17", hasPorts: true},
+		{protocol: "icmp", hasPorts: true},
+		{protocol: "1", hasPorts: true},
+		{protocol: "-1", hasPorts: false},
+		{protocol: "all", hasPorts: false},
+		{protocol: "47", hasPorts: false},
+		{protocol: "50", hasPorts: false},
+		{protocol: "icmpv6", hasPorts: false},
+		{protocol: "58", hasPorts: false},
+		{protocol: "ipv6-icmp", hasPorts: false},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.protocol, func(t *testing.T) {
+			t.Parallel()
+
+			if got := protocolHasPorts(ProtocolForValue(tc.protocol)); got != tc.hasPorts {
+				t.Errorf("protocol %q: expected hasPorts %t, got %t", tc.protocol, tc.hasPorts, got)
+			}
+		})
 	}
 }
 
