@@ -1,0 +1,19 @@
+```release-note:new-resource
+aws_paas_kafka_user
+```
+
+```release-note:enhancement
+resource/aws_paas_service: Support TLS, the external listener, SASL/SCRAM authentication, ACL authorization and super user rotation in the `kafka` block
+```
+
+```release-note:enhancement
+data-source/aws_paas_service: Expose Kafka authentication settings and the `super_user` name
+```
+
+```release-note:bug
+resource/aws_paas_service: Preserve Kafka authentication settings when updating other service parameters
+```
+
+```release-note:enhancement
+resource/aws_paas_service, resource/aws_paas_pgsql_database: Allow `pg_stat_statements` in the `extensions` list for PostgreSQL databases
+```
