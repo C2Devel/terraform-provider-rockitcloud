@@ -62,6 +62,11 @@ The following arguments are supported:
 * `tags` - (Optional)  Map of tags to assign to the transit gateway VPC attachment.
   If a provider [`default_tags` configuration block][default-tags] is used,
   tags with matching keys will overwrite those defined at the provider level.
+
+  ~> **Note** If the `Name` tag is not specified, the cloud sets it to `Attachment for <vpc_id>` and adds the name of the VPC in parentheses if the VPC has the `Name` tag.
+  As a result, the next plan shows the removal of this tag.
+  To avoid this, specify the `Name` tag explicitly.
+
 * `transit_gateway_default_route_table_association` - (Optional) Indicates whether the transit gateway VPC attachment should be associated with the transit gateway default association route table.
     * _Default value:_ `true`
 * `transit_gateway_default_route_table_propagation` - (Optional) Indicates whether the transit gateway VPC attachment should propagate routes to the transit gateway default propagation route table.
@@ -69,6 +74,9 @@ The following arguments are supported:
 
 ~> **Note** `transit_gateway_default_route_table_association` and `transit_gateway_default_route_table_propagation`
 cannot be configured for shared transit gateways.
+
+~> **Note** If the transit gateway has no default association route table, `transit_gateway_default_route_table_association` has no effect.
+If the transit gateway has no default propagation route table, `transit_gateway_default_route_table_propagation` has no effect.
 
 ## Attribute Reference
 

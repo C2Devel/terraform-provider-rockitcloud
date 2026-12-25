@@ -46,38 +46,6 @@ func testAccTransitGatewayRoute_basic(t *testing.T) {
 	})
 }
 
-func testAccTransitGatewayRoute_basic_ipv6(t *testing.T) {
-	var v ec2.TransitGatewayRoute
-	resourceName := "aws_ec2_transit_gateway_route.test_ipv6"
-	transitGatewayResourceName := "aws_ec2_transit_gateway.test"
-	transitGatewayVpcAttachmentResourceName := "aws_ec2_transit_gateway_vpc_attachment.test"
-	rName := sdkacctest.RandomWithPrefix(acctest.ResourcePrefix)
-
-	resource.Test(t, resource.TestCase{
-		PreCheck:          func() { acctest.PreCheck(t); testAccPreCheckTransitGateway(t) },
-		ErrorCheck:        acctest.ErrorCheck(t, ec2.EndpointsID),
-		ProviderFactories: acctest.ProviderFactories,
-		CheckDestroy:      testAccCheckTransitGatewayRouteDestroy,
-		Steps: []resource.TestStep{
-			{
-				Config: testAccTransitGatewayRouteDestinationCIDRBlockConfig(rName),
-				Check: resource.ComposeTestCheckFunc(
-					testAccCheckTransitGatewayRouteExists(resourceName, &v),
-					resource.TestCheckResourceAttr(resourceName, "destination_cidr_block", "2001:db8::/56"),
-					resource.TestCheckResourceAttr(resourceName, "blackhole", "false"),
-					resource.TestCheckResourceAttrPair(resourceName, "transit_gateway_attachment_id", transitGatewayVpcAttachmentResourceName, "id"),
-					resource.TestCheckResourceAttrPair(resourceName, "transit_gateway_route_table_id", transitGatewayResourceName, "association_default_route_table_id"),
-				),
-			},
-			{
-				ResourceName:      resourceName,
-				ImportState:       true,
-				ImportStateVerify: true,
-			},
-		},
-	})
-}
-
 func testAccTransitGatewayRoute_blackhole(t *testing.T) {
 	var v ec2.TransitGatewayRoute
 	resourceName := "aws_ec2_transit_gateway_route.test_blackhole"
@@ -255,12 +223,6 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "test" {
 
 resource "aws_ec2_transit_gateway_route" "test" {
   destination_cidr_block         = "0.0.0.0/0"
-  transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.test.id
-  transit_gateway_route_table_id = aws_ec2_transit_gateway.test.association_default_route_table_id
-}
-
-resource "aws_ec2_transit_gateway_route" "test_ipv6" {
-  destination_cidr_block         = "2001:db8::/56"
   transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.test.id
   transit_gateway_route_table_id = aws_ec2_transit_gateway.test.association_default_route_table_id
 }

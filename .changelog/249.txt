@@ -1,0 +1,15 @@
+```release-note:new-resource
+aws_ec2_transit_gateway_default_route_table_association
+```
+
+```release-note:new-resource
+aws_ec2_transit_gateway_default_route_table_propagation
+```
+
+```release-note:bug
+resource/aws_ec2_transit_gateway_vpc_attachment: fix creation failing with `InvalidRouteTableID.NotFound` for a transit gateway without default route tables
+```
+
+```release-note:note
+resource/aws_ec2_transit_gateway_vpc_attachment: `transit_gateway_default_route_table_association` and `transit_gateway_default_route_table_propagation` keep the current value when removed from the configuration instead of being reset to `true`
+```

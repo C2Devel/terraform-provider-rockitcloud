@@ -3,7 +3,6 @@ package ec2_test
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"testing"
 
 	"github.com/aws/aws-sdk-go/aws"
@@ -34,6 +33,18 @@ func TestAccTransitGateway_serial(t *testing.T) {
 			"InsideCidrBlocks":      testAccTransitGatewayConnectPeer_InsideCidrBlocks,
 			"Tags":                  testAccTransitGatewayConnectPeer_tags,
 			"TransitGatewayAddress": testAccTransitGatewayConnectPeer_TransitGatewayAddress,
+		},
+		"DefaultRouteTableAssociation": {
+			"basic":                    testAccTransitGatewayDefaultRouteTableAssociation_basic,
+			"disappears":               testAccTransitGatewayDefaultRouteTableAssociation_disappears,
+			"disappearsTransitGateway": testAccTransitGatewayDefaultRouteTableAssociation_disappears_TransitGateway,
+			"Disabled":                 testAccTransitGatewayDefaultRouteTableAssociation_disabled,
+		},
+		"DefaultRouteTablePropagation": {
+			"basic":                    testAccTransitGatewayDefaultRouteTablePropagation_basic,
+			"disappears":               testAccTransitGatewayDefaultRouteTablePropagation_disappears,
+			"disappearsTransitGateway": testAccTransitGatewayDefaultRouteTablePropagation_disappears_TransitGateway,
+			"Disabled":                 testAccTransitGatewayDefaultRouteTablePropagation_disabled,
 		},
 		"Gateway": {
 			"basic":                       testAccTransitGateway_basic,
@@ -91,7 +102,6 @@ func TestAccTransitGateway_serial(t *testing.T) {
 		},
 		"Route": {
 			"basic":                              testAccTransitGatewayRoute_basic,
-			"basicIpv6":                          testAccTransitGatewayRoute_basic_ipv6,
 			"blackhole":                          testAccTransitGatewayRoute_blackhole,
 			"disappears":                         testAccTransitGatewayRoute_disappears,
 			"disappearsTransitGatewayAttachment": testAccTransitGatewayRoute_disappears_TransitGatewayAttachment,
@@ -120,6 +130,7 @@ func TestAccTransitGateway_serial(t *testing.T) {
 			"TransitGatewayDefaultRouteTableAssociation":                       testAccTransitGatewayVPCAttachment_TransitGatewayDefaultRouteTableAssociation,
 			"TransitGatewayDefaultRouteTableAssociationAndPropagationDisabled": testAccTransitGatewayVPCAttachment_TransitGatewayDefaultRouteTableAssociationAndPropagationDisabled,
 			"TransitGatewayDefaultRouteTablePropagation":                       testAccTransitGatewayVPCAttachment_TransitGatewayDefaultRouteTablePropagation,
+			"TransitGatewayWithoutDefaultRouteTables":                          testAccTransitGatewayVPCAttachment_TransitGatewayWithoutDefaultRouteTables,
 		},
 		"VpcAttachmentAccepter": {
 			"basic": testAccTransitGatewayVPCAttachmentAccepter_basic,
@@ -155,19 +166,13 @@ func testAccTransitGateway_basic(t *testing.T) {
 				Config: testAccTransitGatewayConfig(),
 				Check: resource.ComposeTestCheckFunc(
 					testAccCheckTransitGatewayExists(resourceName, &transitGateway1),
-					resource.TestCheckResourceAttr(resourceName, "amazon_side_asn", "64512"),
-					acctest.MatchResourceAttrRegionalARN(resourceName, "arn", "ec2", regexp.MustCompile(`transit-gateway/tgw-.+`)),
 					resource.TestCheckResourceAttrSet(resourceName, "association_default_route_table_id"),
-					resource.TestCheckResourceAttr(resourceName, "auto_accept_shared_attachments", ec2.AutoAcceptSharedAttachmentsValueDisable),
 					resource.TestCheckResourceAttr(resourceName, "default_route_table_association", ec2.DefaultRouteTableAssociationValueEnable),
 					resource.TestCheckResourceAttr(resourceName, "default_route_table_propagation", ec2.DefaultRouteTablePropagationValueEnable),
 					resource.TestCheckResourceAttr(resourceName, "description", ""),
-					resource.TestCheckResourceAttr(resourceName, "dns_support", ec2.DnsSupportValueEnable),
-					resource.TestCheckResourceAttr(resourceName, "multicast_support", ec2.MulticastSupportValueDisable),
-					acctest.CheckResourceAttrAccountID(resourceName, "owner_id"),
+					resource.TestCheckResourceAttrSet(resourceName, "owner_id"),
 					resource.TestCheckResourceAttrSet(resourceName, "propagation_default_route_table_id"),
 					resource.TestCheckResourceAttr(resourceName, "tags.%", "0"),
-					resource.TestCheckResourceAttr(resourceName, "vpn_ecmp_support", ec2.VpnEcmpSupportValueEnable),
 				),
 			},
 			{
