@@ -52,9 +52,11 @@ The following arguments are supported:
 In addition to all arguments above, the following attributes are exported:
 
 * `association_default_route_table_id` - The ID of the default association route table.
+  To change the default association route table, use the [`aws_ec2_transit_gateway_default_route_table_association`](ec2_transit_gateway_default_route_table_association.md) resource.
 * `id` - The ID of the transit gateway.
 * `owner_id` - The ID of the project that owns the transit gateway.
 * `propagation_default_route_table_id` - The ID of the default propagation route table.
+  To change the default propagation route table, use the [`aws_ec2_transit_gateway_default_route_table_propagation`](ec2_transit_gateway_default_route_table_propagation.md) resource.
 * `tags_all` - Map of tags assigned to the transit gateway, including those inherited from the provider [`default_tags` configuration block][default-tags].
 
 ### Unsupported attributes

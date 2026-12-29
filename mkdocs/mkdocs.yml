@@ -175,6 +175,8 @@ nav:
   - Transit Gateway:
     - Resources:
       - aws_ec2_transit_gateway: resources/ec2_transit_gateway.md
+      - aws_ec2_transit_gateway_default_route_table_association: resources/ec2_transit_gateway_default_route_table_association.md
+      - aws_ec2_transit_gateway_default_route_table_propagation: resources/ec2_transit_gateway_default_route_table_propagation.md
       - aws_ec2_transit_gateway_project_access: resources/ec2_transit_gateway_project_access.md
       - aws_ec2_transit_gateway_route: resources/ec2_transit_gateway_route.md
       - aws_ec2_transit_gateway_route_table: resources/ec2_transit_gateway_route_table.md
