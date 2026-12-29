@@ -1,5 +1,14 @@
 ## 26.4.0 (Unreleased)
 
+NOTES:
+
+* resource/aws_ec2_transit_gateway_vpc_attachment: `transit_gateway_default_route_table_association` and `transit_gateway_default_route_table_propagation` keep the current value when removed from the configuration instead of being reset to `true` ([#249](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/249))
+
+FEATURES:
+
+* **New Resource:** `aws_ec2_transit_gateway_default_route_table_association` ([#249](https://github.com/C2Devel/terraform-provider-rockitcloud/pull/249))
+* **New Resource:** `aws_ec2_transit_gateway_default_route_table_propagation` ([#249](https://github.com/C2Devel/terraform-provider-rockitcloud/pull/249))
+
 ENHANCEMENTS:
 
 * data-source/aws_route_table: support `associations.gateway_id` attribute ([#246](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/246))
@@ -8,6 +17,7 @@ ENHANCEMENTS:
 
 BUG FIXES:
 
+* resource/aws_ec2_transit_gateway_vpc_attachment: fix creation failing with `InvalidRouteTableID.NotFound` for a transit gateway without default route tables ([#249](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/249))
 * resource/aws_security_group_rule: fix creation timing out with `Error finding matching security group rule` when several CIDR blocks are specified ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
 * resource/aws_security_group_rule: fix import failing with `InvalidGroupId.Malformed` for security group IDs with uppercase letters ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
 * resource/aws_security_group_rule: ignore `from_port` and `to_port` for protocols other than `icmp`, `tcp` and `udp` instead of timing out on creation with `Error finding matching security group rule` ([#245](https://github.com/C2Devel/terraform-provider-rockitcloud/issues/245))
