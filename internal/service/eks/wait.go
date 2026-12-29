@@ -139,7 +139,7 @@ func waitClusterDeleted(conn *eks.EKS, name string, timeout time.Duration) (*eks
 
 func waitClusterUpdateSuccessful(conn *eks.EKS, name, id string, timeout time.Duration) (*eks.Update, error) {
 	if id == "" {
-		if err := waitClusterReadyAfterUpdate(conn, name, timeout); err != nil {
+		if err := waitClusterReadyAfterUpdate(statusCluster(conn, name), timeout); err != nil {
 			return nil, err
 		}
 
@@ -157,7 +157,7 @@ func waitClusterUpdateSuccessful(conn *eks.EKS, name, id string, timeout time.Du
 
 	outputRaw, err := stateConf.WaitForState()
 	if tfawserr.ErrCodeEquals(err, "PathNotFoundError") {
-		if fallbackErr := waitClusterReadyAfterUpdate(conn, name, timeout); fallbackErr != nil {
+		if fallbackErr := waitClusterReadyAfterUpdate(statusCluster(conn, name), timeout); fallbackErr != nil {
 			return nil, fallbackErr
 		}
 
@@ -178,7 +178,7 @@ func waitClusterUpdateSuccessful(conn *eks.EKS, name, id string, timeout time.Du
 	return nil, err
 }
 
-func waitClusterReadyAfterUpdate(conn *eks.EKS, name string, timeout time.Duration) error {
+func waitClusterReadyAfterUpdate(refresh resource.StateRefreshFunc, timeout time.Duration) error {
 	stateConf := &resource.StateChangeConf{
 		Pending: []string{
 			eks.ClusterStatusActive,
@@ -190,18 +190,16 @@ func waitClusterReadyAfterUpdate(conn *eks.EKS, name string, timeout time.Durati
 			eks.ClusterStatusUpdating,
 		},
 		Target:  []string{eks.ClusterStatusReady},
-		Refresh: statusCluster(conn, name),
+		Refresh: refresh,
 		Timeout: timeout,
 	}
 
 	outputRaw, err := stateConf.WaitForState()
 
 	if output, ok := outputRaw.(*eks.Cluster); ok {
-		if status, health := aws.StringValue(output.Status), output.Health; status == eks.ClusterStatusFailed && health != nil {
+		if status, health := aws.StringValue(output.Status), output.Health; (status == eks.ClusterStatusFailed || status == "ERROR") && health != nil {
 			tfresource.SetLastError(err, ClusterIssuesError(health.Issues))
 		}
-
-		return err
 	}
 
 	return err
