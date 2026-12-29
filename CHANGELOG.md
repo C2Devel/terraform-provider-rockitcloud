@@ -1,4 +1,4 @@
-## 26.4.0 (Unreleased)
+## 26.4.0 (December 29, 2026)
 
 NOTES:
 
