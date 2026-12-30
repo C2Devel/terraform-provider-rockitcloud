@@ -148,6 +148,7 @@ nav:
     - Resources:
       - aws_route53_record: resources/route53_record.md
       - aws_route53_zone: resources/route53_zone.md
+      - aws_route53_zone_association: resources/route53_zone_association.md
     - Data Sources:
       - aws_route53_zone: data-sources/route53_zone.md
   - S3 (Simple Storage):

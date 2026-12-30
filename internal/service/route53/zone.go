@@ -649,7 +649,6 @@ func flattenVPCs(vpcs []*route53.VPC) []interface{} {
 	return l
 }
 
-//nolint:unparam // Unsupported r53 api methods are commented out.
 func hostedZoneVPCAssociate(conn *route53.Route53, zoneID string, vpc *route53.VPC) error {
 	input := &route53.AssociateVPCWithHostedZoneInput{
 		HostedZoneId: aws.String(zoneID),
@@ -657,22 +656,19 @@ func hostedZoneVPCAssociate(conn *route53.Route53, zoneID string, vpc *route53.V
 	}
 
 	log.Printf("[DEBUG] Associating Route53 Hosted Zone with VPC: %s", input)
-	log.Printf("[WARN] AssociateVPCWithHostedZone Request is not supported by C2")
-	// output, err := conn.AssociateVPCWithHostedZone(input)
-	var err error
+	output, err := conn.AssociateVPCWithHostedZone(input)
 
 	if err != nil {
 		return fmt.Errorf("error associating Route53 Hosted Zone (%s) to VPC (%s): %s", zoneID, aws.StringValue(vpc.VPCId), err)
 	}
 
-	// if err := waitForChangeSynchronization(conn, CleanChangeID(aws.StringValue(output.ChangeInfo.Id))); err != nil {
-	// 	return fmt.Errorf("error waiting for Route53 Hosted Zone (%s) association to VPC (%s): %s", zoneID, aws.StringValue(vpc.VPCId), err)
-	// }
+	if err := waitForChangeSynchronization(conn, CleanChangeID(aws.StringValue(output.ChangeInfo.Id))); err != nil {
+		return fmt.Errorf("error waiting for Route53 Hosted Zone (%s) association to VPC (%s): %s", zoneID, aws.StringValue(vpc.VPCId), err)
+	}
 
 	return nil
 }
 
-//nolint:unparam // Unsupported r53 api methods are commented out.
 func hostedZoneVPCDisassociate(conn *route53.Route53, zoneID string, vpc *route53.VPC) error {
 	input := &route53.DisassociateVPCFromHostedZoneInput{
 		HostedZoneId: aws.String(zoneID),
@@ -680,17 +676,15 @@ func hostedZoneVPCDisassociate(conn *route53.Route53, zoneID string, vpc *route5
 	}
 
 	log.Printf("[DEBUG] Disassociating Route53 Hosted Zone with VPC: %s", input)
-	log.Printf("[WARN] DisassociateVPCFromHostedZone Request is not supported by C2")
-	// output, err := conn.DisassociateVPCFromHostedZone(input)
-	var err error
+	output, err := conn.DisassociateVPCFromHostedZone(input)
 
 	if err != nil {
 		return fmt.Errorf("error disassociating Route53 Hosted Zone (%s) from VPC (%s): %s", zoneID, aws.StringValue(vpc.VPCId), err)
 	}
 
-	// if err := waitForChangeSynchronization(conn, CleanChangeID(aws.StringValue(output.ChangeInfo.Id))); err != nil {
-	// 	return fmt.Errorf("error waiting for Route53 Hosted Zone (%s) disassociation from VPC (%s): %s", zoneID, aws.StringValue(vpc.VPCId), err)
-	// }
+	if err := waitForChangeSynchronization(conn, CleanChangeID(aws.StringValue(output.ChangeInfo.Id))); err != nil {
+		return fmt.Errorf("error waiting for Route53 Hosted Zone (%s) disassociation from VPC (%s): %s", zoneID, aws.StringValue(vpc.VPCId), err)
+	}
 
 	return nil
 }

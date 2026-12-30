@@ -1,0 +1,7 @@
+```release-note:new-resource
+aws_route53_zone_association
+```
+
+```release-note:bug
+resource/aws_route53_zone: fix additional `vpc` blocks and changes of `vpc` blocks being ignored
+```

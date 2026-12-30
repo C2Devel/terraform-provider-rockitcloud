@@ -1611,8 +1611,8 @@ func Provider() *schema.Provider {
 			// "aws_route53_traffic_policy":                route53.ResourceTrafficPolicy(),
 			// "aws_route53_traffic_policy_instance":       route53.ResourceTrafficPolicyInstance(),
 			// "aws_route53_vpc_association_authorization": route53.ResourceVPCAssociationAuthorization(),
-			"aws_route53_zone": route53.ResourceZone(),
-			// "aws_route53_zone_association":              route53.ResourceZoneAssociation(),
+			"aws_route53_zone":             route53.ResourceZone(),
+			"aws_route53_zone_association": route53.ResourceZoneAssociation(),
 			//
 			// "aws_route53domains_registered_domain": route53domains.ResourceRegisteredDomain(),
 			//

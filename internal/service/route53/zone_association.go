@@ -115,19 +115,13 @@ func resourceZoneAssociationRead(d *schema.ResourceData, meta interface{}) error
 		vpcRegion = meta.(*conns.AWSClient).Region
 	}
 
-	hostedZoneSummary, err := GetZoneAssociation(conn, zoneID, vpcID, vpcRegion)
-
-	if tfawserr.ErrMessageContains(err, "AccessDenied", "is not owned by you") && !d.IsNewResource() {
-		log.Printf("[WARN] Route 53 Zone Association (%s) not found, removing from state", d.Id())
-		d.SetId("")
-		return nil
-	}
+	vpc, err := GetZoneAssociation(conn, zoneID, vpcID, vpcRegion)
 
 	if err != nil {
 		return fmt.Errorf("error getting Route 53 Zone Association (%s): %w", d.Id(), err)
 	}
 
-	if hostedZoneSummary == nil {
+	if vpc == nil {
 		if d.IsNewResource() {
 			return fmt.Errorf("error getting Route 53 Zone Association (%s): missing after creation", d.Id())
 		}
@@ -140,7 +134,6 @@ func resourceZoneAssociationRead(d *schema.ResourceData, meta interface{}) error
 	d.Set("vpc_id", vpcID)
 	d.Set("vpc_region", vpcRegion)
 	d.Set("zone_id", zoneID)
-	d.Set("owning_account", hostedZoneSummary.Owner.OwningAccount)
 
 	return nil
 }
@@ -217,30 +210,24 @@ func resourceZoneAssociationRefreshFunc(conn *route53.Route53, changeId, id stri
 	}
 }
 
-func GetZoneAssociation(conn *route53.Route53, zoneID, vpcID, vpcRegion string) (*route53.HostedZoneSummary, error) {
-	input := &route53.ListHostedZonesByVPCInput{
-		VPCId:     aws.String(vpcID),
-		VPCRegion: aws.String(vpcRegion),
+// GetZoneAssociation returns associated VPC, Platform has no ListHostedZonesByVPC.
+func GetZoneAssociation(conn *route53.Route53, zoneID, vpcID, vpcRegion string) (*route53.VPC, error) {
+	output, err := conn.GetHostedZone(&route53.GetHostedZoneInput{
+		Id: aws.String(zoneID),
+	})
+
+	if tfawserr.ErrCodeEquals(err, route53.ErrCodeNoSuchHostedZone) {
+		return nil, nil
 	}
 
-	for {
-		output, err := conn.ListHostedZonesByVPC(input)
+	if err != nil {
+		return nil, err
+	}
 
-		if err != nil {
-			return nil, err
+	for _, vpc := range output.VPCs {
+		if aws.StringValue(vpc.VPCId) == vpcID && aws.StringValue(vpc.VPCRegion) == vpcRegion {
+			return vpc, nil
 		}
-
-		var associatedHostedZoneSummary *route53.HostedZoneSummary
-		for _, hostedZoneSummary := range output.HostedZoneSummaries {
-			if zoneID == aws.StringValue(hostedZoneSummary.HostedZoneId) {
-				associatedHostedZoneSummary = hostedZoneSummary
-				return associatedHostedZoneSummary, nil
-			}
-		}
-		if output.NextToken == nil {
-			break
-		}
-		input.NextToken = output.NextToken
 	}
 
 	return nil, nil
