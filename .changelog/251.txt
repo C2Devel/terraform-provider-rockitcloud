@@ -1,0 +1,3 @@
+```release-note:breaking-change
+resource/aws_default_vpc_dhcp_options: remove the resource, as the platform has no default DHCP options set to manage. Use `aws_vpc_dhcp_options` and `aws_vpc_dhcp_options_association` instead
+```

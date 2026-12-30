@@ -29,11 +29,25 @@ resource "aws_vpc_dhcp_options_association" "example" {
 }
 ```
 
+### Specific example: default DHCP options set
+
+```terraform
+resource "aws_vpc" "example" {
+  cidr_block = "10.0.0.0/16"
+}
+
+resource "aws_vpc_dhcp_options_association" "example" {
+  vpc_id          = aws_vpc.example.id
+  dhcp_options_id = "default"
+}
+```
+
 ## Argument reference
 
 The following arguments are supported:
 
 * `dhcp_options_id` - (Required, Editable, String) The ID of the DHCP options set to associate to the VPC.
+  Use `default` to associate the default DHCP options set.
 * `vpc_id` - (Required, Forces new resource, String) The ID of the VPC to associate with the DHCP options set.
 
 ## Notes
