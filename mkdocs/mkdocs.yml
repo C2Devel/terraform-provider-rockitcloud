@@ -196,7 +196,6 @@ nav:
       - aws_default_route_table: resources/default_route_table.md
       - aws_default_security_group: resources/default_security_group.md
       - aws_default_vpc: resources/default_vpc.md
-      - aws_default_vpc_dhcp_options: resources/default_vpc_dhcp_options.md
       - aws_internet_gateway: resources/internet_gateway.md
       - aws_internet_gateway_attachment: resources/internet_gateway_attachment.md
       - aws_main_route_table_association: resources/main_route_table_association.md
