@@ -106,7 +106,14 @@ The following arguments are optional:
 
 ### vpc
 
+The following arguments are required:
+
 * `vpc_id` - (Required, Editable, String) The ID of the VPC.
+
+The following arguments are optional:
+
+* `vpc_region` - (Optional, Editable, String) The region of the VPC.
+  If the argument is not specified, then the region from the provider configuration is used.
 
 ## Attribute reference
 
@@ -123,11 +130,9 @@ In addition to all arguments above, the following attributes are exported:
 
 ### Unsupported attributes
 
-~> **Note** These attributes may be present in the `terraform.tfstate` file, but they have preset values and cannot be specified in configuration files.
+~> **Note** This attribute may be present in the `terraform.tfstate` file, but it has a preset value and cannot be specified in configuration files.
 
-The following attributes are not currently supported:
-
-`delegation_set_id`, `vpc.vpc_region`.
+The following attribute is not currently supported: `delegation_set_id`.
 
 ## Timeouts
 
